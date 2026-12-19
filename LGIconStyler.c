@@ -41,13 +41,15 @@ static int cmpf(const void *a, const void *b) {
     return (x > y) - (x < y);
 }
 
-// Median colour of a ring of opaque pixels 12% inside the edges.
+// Median colour of a ring of opaque pixels just inside the edges.
 static rgb estimate_background(const float *r, const float *g, const float *b, const float *a,
                                int w, int h, float *spread) {
     int cap = 4 * (w + h);
     float *sr = malloc(sizeof(float) * cap), *sg = malloc(sizeof(float) * cap), *sb = malloc(sizeof(float) * cap);
     int n = 0;
-    int y0 = (int)(0.12f * h), y1 = (int)(0.88f * h), x0 = (int)(0.12f * w), x1 = (int)(0.88f * w);
+    // Close to the edge (5%), where icons leave a margin even around big symbols
+    // like Safari's compass. Only the middle of each side: the corners are masked.
+    int y0 = (int)(0.05f * h), y1 = (int)(0.95f * h) - 1, x0 = (int)(0.05f * w), x1 = (int)(0.95f * w) - 1;
     for (int x = (int)(0.2f * w); x < (int)(0.8f * w) && n + 2 <= cap; x++) {
         int ys[2] = { y0, y1 };
         for (int k = 0; k < 2; k++) { int i = ys[k] * w + x; if (a[i] > 0.9f) { sr[n] = r[i]; sg[n] = g[i]; sb[n] = b[i]; n++; } }
@@ -127,7 +129,9 @@ void lg_style_icon(uint8_t *px, int w, int h, size_t stride, const lg_params *p)
     // so the bright parts become the symbol.
     // Busy = no clear background: the ring varies a lot (photos, scenes) or most
     // of the icon differs from it.
-    int busy = spread > 0.30f || (asum > 0 && fsum / asum > 0.62f);
+    // A big symbol on a plain background (Safari's compass on white) is not
+    // busy: that needs a background that varies too.
+    int busy = spread > 0.30f || (asum > 0 && fsum / asum > 0.62f && spread > 0.12f);
 #ifdef LG_DEBUG
     fprintf(stderr, "bg %.2f %.2f %.2f spread %.3f fg %.2f\n", bg.r, bg.g, bg.b, spread, asum > 0 ? fsum / asum : 0);
 #endif

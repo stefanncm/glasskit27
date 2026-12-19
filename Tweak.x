@@ -107,22 +107,12 @@ static void RemoveDecor(UIView *v) {
     if (d) { [d removeFromSuperlayer]; objc_setAssociatedObject(v, &kDecorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
 }
 
-// Adds or updates the glass layers on `v`. `below`: insert under this layer (content).
-static void UpdateDecor(UIView *v, CALayer *below) {
-    if (!v.window) return;
-    NSNumber *areaN = objc_getAssociatedObject(v, &kAreaKey);
-    if (!areaN) { areaN = @(AreaForView(v)); objc_setAssociatedObject(v, &kAreaKey, areaN, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
-    int area = areaN.intValue;
-
-    CGRect b = v.bounds;
-    CGSize screen = UIScreen.mainScreen.bounds.size;
-    CGFloat radius = CornerRadiusFor(v);
-    BOOL fullScreen = b.size.width >= screen.width * 0.9 && b.size.height >= screen.height * 0.6;
-    BOOL ok = gEnabled && gAreaOn[area] && !fullScreen && radius >= 6 && b.size.width >= 24 && b.size.height >= 24;
-    if (area == LGAreaApp && radius < 8) ok = NO;   // only rounded menus, alerts, popovers in apps
-    if (!ok) { RemoveDecor(v); return; }
-
-    CALayer *decor = objc_getAssociatedObject(v, &kDecorKey);
+// Draws (or updates) one glass shape: `frame` in `host`'s coordinates, rounded by
+// `radius`, inserted below `below` or above `above` (else on top). The layers are
+// kept on `owner` under `key`.
+static void ApplyDecor(UIView *owner, const void *key, CALayer *host, CGRect frame, CGFloat radius,
+                       CALayer *below, CALayer *above) {
+    CALayer *decor = objc_getAssociatedObject(owner, key);
     CALayer *tint; CAGradientLayer *sheen, *rimLayer; CAShapeLayer *rimMask;
     if (!decor) {
         decor = [CALayer layer];
@@ -139,24 +129,33 @@ static void UpdateDecor(UIView *v, CALayer *below) {
         sheen.startPoint = CGPointMake(0.5, 0); sheen.endPoint = CGPointMake(0.5, 0.55);
         for (CALayer *l in @[tint, sheen]) { l.masksToBounds = YES; if (@available(iOS 13.0, *)) l.cornerCurve = kCACornerCurveContinuous; }
         [decor addSublayer:tint]; [decor addSublayer:sheen]; [decor addSublayer:rimLayer];
-        objc_setAssociatedObject(v, &kDecorKey, decor, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(owner, key, decor, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     } else {
         tint = decor.sublayers[0]; sheen = (CAGradientLayer *)decor.sublayers[1]; rimLayer = (CAGradientLayer *)decor.sublayers[2];
         rimMask = (CAShapeLayer *)rimLayer.mask;
     }
-    if (decor.superlayer != v.layer || (below && decor.superlayer && [v.layer.sublayers indexOfObject:decor] > [v.layer.sublayers indexOfObject:below])) {
+
+    // Keep it at the right place in the layer order.
+    NSArray *subs = host.sublayers;
+    NSUInteger mine = [subs indexOfObject:decor];
+    BOOL placed = decor.superlayer == host;
+    if (placed && below && below.superlayer == host && mine > [subs indexOfObject:below]) placed = NO;
+    if (placed && above && above.superlayer == host && mine < [subs indexOfObject:above]) placed = NO;
+    if (!placed) {
         [decor removeFromSuperlayer];
-        if (below && below.superlayer == v.layer) [v.layer insertSublayer:decor below:below];
-        else [v.layer addSublayer:decor];
+        if (below && below.superlayer == host) [host insertSublayer:decor below:below];
+        else if (above && above.superlayer == host) [host insertSublayer:decor above:above];
+        else [host addSublayer:decor];
     }
 
-    BOOL dark = v.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+    BOOL dark = owner.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     float tintAlpha = gGlass > 0.5f ? (gGlass - 0.5f) / 0.5f * (dark ? 0.45f : 0.55f) : 0;
     float hi = gHighlights;
+    CGRect b = { CGPointZero, frame.size };
 
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    decor.frame = b;
+    decor.frame = frame;
     tint.frame = b; sheen.frame = b; rimLayer.frame = b; rimMask.frame = b;
     tint.cornerRadius = radius; sheen.cornerRadius = radius;
     tint.backgroundColor = (dark ? [UIColor colorWithWhite:0.08 alpha:tintAlpha] : [UIColor colorWithWhite:1 alpha:tintAlpha]).CGColor;
@@ -172,14 +171,77 @@ static void UpdateDecor(UIView *v, CALayer *below) {
     [CATransaction commit];
 }
 
-// Re-applies after a settings change: walks the view tree of every window.
-static void Refresh(UIView *v) {
-    for (UIView *s in v.subviews) Refresh(s);
+// Glass on a material view itself. `below`: insert under this layer (content).
+static void UpdateDecor(UIView *v, CALayer *below) {
+    if (!v.window) return;
+    NSNumber *areaN = objc_getAssociatedObject(v, &kAreaKey);
+    if (!areaN) { areaN = @(AreaForView(v)); objc_setAssociatedObject(v, &kAreaKey, areaN, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+    int area = areaN.intValue;
+
+    // The dock is several stacked materials of slightly different sizes;
+    // decorating each of them draws overlapping shapes. The dock gets exactly
+    // one glass shape from the SBDockView hook instead.
+    if (area == LGAreaDock) { RemoveDecor(v); return; }
+
+    CGRect b = v.bounds;
+    CGSize screen = UIScreen.mainScreen.bounds.size;
+    CGFloat radius = CornerRadiusFor(v);
+    BOOL fullScreen = b.size.width >= screen.width * 0.9 && b.size.height >= screen.height * 0.6;
+    BOOL ok = gEnabled && gAreaOn[area] && !fullScreen && radius >= 6 && b.size.width >= 24 && b.size.height >= 24;
+    if (area == LGAreaApp && radius < 8) ok = NO;   // only rounded menus, alerts, popovers in apps
+    if (!ok) { RemoveDecor(v); return; }
+
+    ApplyDecor(v, &kDecorKey, v.layer, b, radius, below, nil);
+}
+
+// ------------------------------------------------------------------- dock ---
+
+static char kDockDecorKey;
+
+static BOOL IsMaterial(UIView *v) {
     static Class mt, wp;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ mt = objc_getClass("MTMaterialView"); wp = objc_getClass("SBWallpaperEffectView"); });
-    if ((mt && [v isKindOfClass:mt]) || (wp && [v isKindOfClass:wp]) || [v isKindOfClass:UIVisualEffectView.class])
-        [v setNeedsLayout];
+    return (mt && [v isKindOfClass:mt]) || (wp && [v isKindOfClass:wp]) || [v isKindOfClass:UIVisualEffectView.class];
+}
+
+// The view that draws the dock's background: SBDockView's backgroundView, or
+// else its largest material / background subview.
+static UIView *DockBackground(UIView *dock) {
+    UIView *bg = nil;
+    @try { id v = [dock valueForKey:@"backgroundView"]; if ([v isKindOfClass:UIView.class]) bg = v; }
+    @catch (NSException *e) { bg = nil; }
+    if (bg && [bg isDescendantOfView:dock] && bg.bounds.size.width >= 100) return bg;
+    bg = nil;
+    CGFloat best = 0;
+    for (UIView *s in dock.subviews) {
+        NSString *n = NSStringFromClass(s.class);
+        if (!IsMaterial(s) && ![n containsString:@"Background"] && ![n containsString:@"Platter"]) continue;
+        CGFloat area = s.bounds.size.width * s.bounds.size.height;
+        if (area > best) { best = area; bg = s; }
+    }
+    return bg;
+}
+
+static void DecorateDock(UIView *dock) {
+    UIView *bg = dock.window ? DockBackground(dock) : nil;
+    CALayer *old = objc_getAssociatedObject(dock, &kDockDecorKey);
+    if (!bg || !gEnabled || !gAreaOn[LGAreaDock] || !bg.superview || bg.hidden || bg.alpha < 0.01) {
+        if (old) { [old removeFromSuperlayer]; objc_setAssociatedObject(dock, &kDockDecorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+        return;
+    }
+    // Rounded (floating dock on Face ID iPhones) or square (full width).
+    CGFloat radius = CornerRadiusFor(bg);
+    if (radius <= 0) for (UIView *s in bg.subviews) if (s.layer.cornerRadius > radius && CGRectEqualToRect(s.frame, bg.bounds)) radius = s.layer.cornerRadius;
+    radius = MIN(radius, MIN(bg.bounds.size.width, bg.bounds.size.height) / 2);
+    // Directly above the background, below the icons.
+    ApplyDecor(dock, &kDockDecorKey, bg.superview.layer, bg.frame, radius, nil, bg.layer);
+}
+
+// Re-applies after a settings change: walks the view tree of every window.
+static void Refresh(UIView *v) {
+    for (UIView *s in v.subviews) Refresh(s);
+    if (IsMaterial(v) || [NSStringFromClass(v.class) containsString:@"DockView"]) [v setNeedsLayout];
 }
 
 static void RefreshAll(void) {
@@ -194,6 +256,8 @@ static void RefreshAll(void) {
 - (void)setWeighting:(double)weighting;
 @end
 @interface SBWallpaperEffectView : UIView
+@end
+@interface SBDockView : UIView
 @end
 
 %group SBMaterials
@@ -244,6 +308,24 @@ static void RefreshAll(void) {
 - (void)didMoveToWindow {
     %orig;
     objc_setAssociatedObject(self, &kAreaKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [self setNeedsLayout];
+}
+
+%end
+
+%end
+
+%group Dock
+
+%hook SBDockView
+
+- (void)layoutSubviews {
+    %orig;
+    DecorateDock(self);
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previous {
+    %orig;
     [self setNeedsLayout];
 }
 
@@ -372,6 +454,7 @@ static void HookIcons(void) {
         if (gIsSpringBoard) {
             if (objc_getClass("MTMaterialView")) %init(SBMaterials);
             if (objc_getClass("SBWallpaperEffectView")) %init(SBWallpaperEffect);
+            if (objc_getClass("SBDockView")) %init(Dock);
             HookIcons();
         }
         %init(Effects);
