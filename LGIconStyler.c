@@ -41,42 +41,118 @@ static int cmpf(const void *a, const void *b) {
     return (x > y) - (x < y);
 }
 
-// Median colour of a ring of opaque pixels just inside the edges.
-static rgb estimate_background(const float *r, const float *g, const float *b, const float *a,
-                               int w, int h, float *spread) {
-    int cap = 4 * (w + h);
-    float *sr = malloc(sizeof(float) * cap), *sg = malloc(sizeof(float) * cap), *sb = malloc(sizeof(float) * cap);
-    int n = 0;
-    // Close to the edge (5%), where icons leave a margin even around big symbols
-    // like Safari's compass. Only the middle of each side: the corners are masked.
-    int y0 = (int)(0.05f * h), y1 = (int)(0.95f * h) - 1, x0 = (int)(0.05f * w), x1 = (int)(0.95f * w) - 1;
-    for (int x = (int)(0.2f * w); x < (int)(0.8f * w) && n + 2 <= cap; x++) {
-        int ys[2] = { y0, y1 };
-        for (int k = 0; k < 2; k++) { int i = ys[k] * w + x; if (a[i] > 0.9f) { sr[n] = r[i]; sg[n] = g[i]; sb[n] = b[i]; n++; } }
-    }
-    for (int y = (int)(0.2f * h); y < (int)(0.8f * h) && n + 2 <= cap; y++) {
-        int xs[2] = { x0, x1 };
-        for (int k = 0; k < 2; k++) { int i = y * w + xs[k]; if (a[i] > 0.9f) { sr[n] = r[i]; sg[n] = g[i]; sb[n] = b[i]; n++; } }
-    }
-    rgb bg = { 1, 1, 1 };
-    *spread = 0;
-    if (n > 0) {
-        float *tr = malloc(sizeof(float) * n), *tg = malloc(sizeof(float) * n), *tb = malloc(sizeof(float) * n);
-        memcpy(tr, sr, sizeof(float) * n); memcpy(tg, sg, sizeof(float) * n); memcpy(tb, sb, sizeof(float) * n);
-        qsort(tr, n, sizeof(float), cmpf); qsort(tg, n, sizeof(float), cmpf); qsort(tb, n, sizeof(float), cmpf);
-        bg = (rgb){ tr[n / 2], tg[n / 2], tb[n / 2] };
-        // Typical distance of ring pixels from the median: large for gradients.
-        float *d = tr;   // reuse
-        for (int i = 0; i < n; i++) {
-            float dr = sr[i] - bg.r, dg = sg[i] - bg.g, db = sb[i] - bg.b;
-            d[i] = sqrtf(dr * dr + dg * dg + db * db);
+typedef struct { float r, g, b, y; } sample;
+
+static inline float dist(rgb a, float r, float g, float b) {
+    float dr = a.r - r, dg = a.g - g, db = a.b - b;
+    return sqrtf(dr * dr + dg * dg + db * db);
+}
+
+// The most common real colour among the samples: the candidate with the most
+// samples close to it. Unlike a per-channel median it never invents a colour
+// that appears nowhere in the icon (white background + red symbol must not
+// give pink).
+static rgb mode_colour(const sample *s, int n) {
+    rgb best = { 1, 1, 1 };
+    if (n <= 0) return best;
+    int cstep = n > 160 ? n / 160 : 1, sstep = n > 600 ? n / 600 : 1, bestCount = -1;
+    float bestSum = 1e9f;
+    for (int i = 0; i < n; i += cstep) {
+        rgb c = { s[i].r, s[i].g, s[i].b };
+        int count = 0; float sum = 0;
+        for (int j = 0; j < n; j += sstep) {
+            float d = dist(c, s[j].r, s[j].g, s[j].b);
+            if (d < 0.10f) count++;
+            sum += d;
         }
-        qsort(d, n, sizeof(float), cmpf);
-        *spread = d[(int)(n * 0.75f)];
-        free(tr); free(tg); free(tb);
+        if (count > bestCount || (count == bestCount && sum < bestSum)) { bestCount = count; bestSum = sum; best = c; }
     }
-    free(sr); free(sg); free(sb);
-    return bg;
+    return best;
+}
+
+// Background of the icon, as a colour at the top and one at the bottom (most
+// icon backgrounds are flat or a top-to-bottom gradient). Sampled where icons
+// leave a margin even around big symbols: just inside the four corners and 5%
+// in from the middle of each side.
+// spreadMid: how much the background varies around that fit (photos: a lot).
+// spread: allowance for gentle texture when telling symbol from background.
+static void estimate_background(const float *r, const float *g, const float *b, const float *a,
+                                int w, int h, rgb *top, rgb *bottom, float *spread, float *spreadMid) {
+    int cap = 8 * (w + h) + 4096;
+    sample *all = malloc(sizeof(sample) * cap);
+    int n = 0;
+#define ADD(X, Y) do { int xx = (X), yy = (Y); \
+        if (xx >= 0 && yy >= 0 && xx < w && yy < h && n < cap) { int i = yy * w + xx; \
+            if (a[i] > 0.9f) { all[n].r = r[i]; all[n].g = g[i]; all[n].b = b[i]; all[n].y = (yy + 0.5f) / h; n++; } } } while (0)
+    int step = w > 120 ? 2 : 1;
+    int y0 = (int)(0.05f * h), y1 = (int)(0.95f * h) - 1, x0 = (int)(0.05f * w), x1 = (int)(0.95f * w) - 1;
+    for (int x = (int)(0.22f * w); x < (int)(0.78f * w); x += step) { ADD(x, y0); ADD(x, y1); }
+    for (int y = (int)(0.22f * h); y < (int)(0.78f * h); y += step) { ADD(x0, y); ADD(x1, y); }
+    // Corner patches, counted twice: the most reliable background.
+    int c0 = (int)(0.085f * w), c1 = (int)(0.135f * w);
+    for (int k = 0; k < 2; k++)
+        for (int dy = c0; dy <= c1; dy += step)
+            for (int dx = c0; dx <= c1; dx += step) {
+                ADD(dx, dy); ADD(w - 1 - dx, dy); ADD(dx, h - 1 - dy); ADD(w - 1 - dx, h - 1 - dy);
+            }
+#undef ADD
+    *top = *bottom = (rgb){ 1, 1, 1 };
+    *spread = *spreadMid = 0;
+    if (n == 0) { free(all); return; }
+
+    sample *half = malloc(sizeof(sample) * n);
+    int nt = 0, nb = 0;
+    for (int i = 0; i < n; i++) if (all[i].y < 0.5f) half[nt++] = all[i];
+    *top = nt ? mode_colour(half, nt) : mode_colour(all, n);
+    for (int i = 0; i < n; i++) if (all[i].y >= 0.5f) half[nb++] = all[i];
+    *bottom = nb ? mode_colour(half, nb) : *top;
+    free(half);
+
+    float *d = malloc(sizeof(float) * (size_t)n);
+    for (int i = 0; i < n; i++) {
+        rgb e = mixc(*top, *bottom, smooth(0.08f, 0.92f, all[i].y));
+        d[i] = dist(e, all[i].r, all[i].g, all[i].b);
+    }
+    // Mid-height check: a real top-to-bottom gradient passes through the blend
+    // of top and bottom halfway down. If instead the sides there show one
+    // steady third colour, running continuously down both sides (a sky's
+    // horizon, a scene), the icon is a picture. A symbol touching the edges
+    // (Settings' gear) alternates with background instead, so it doesn't count.
+    float midFit = 0;
+    {
+        int cap2 = n, nm = 0;
+        sample *mid = malloc(sizeof(sample) * (size_t)cap2);
+        int x0s = (int)(0.05f * w), x1s = (int)(0.95f * w) - 1, step2 = w > 120 ? 2 : 1;
+        // Left then right column, top to bottom, so runs can be counted.
+        for (int side = 0; side < 2; side++)
+            for (int y = (int)(0.30f * h); y < (int)(0.70f * h); y += step2) {
+                int i = y * w + (side ? x1s : x0s);
+                if (a[i] > 0.9f && nm < cap2) { mid[nm].r = r[i]; mid[nm].g = g[i]; mid[nm].b = b[i]; mid[nm].y = side; nm++; }
+            }
+        if (nm > 8) {
+            rgb m = mode_colour(mid, nm);
+            int near = 0, switches = 0, prev = -1;
+            for (int i = 0; i < nm; i++) {
+                int isNear = dist(m, mid[i].r, mid[i].g, mid[i].b) < 0.12f;
+                near += isNear;
+                if (i > 0 && mid[i].y != mid[i - 1].y) prev = -1;   // new column
+                if (prev >= 0 && isNear != prev) switches++;
+                prev = isNear;
+            }
+            rgb blend = mixc(*top, *bottom, 0.5f);
+            int steady = near >= nm * 0.5f && switches <= 4;
+            int third = dist(blend, m.r, m.g, m.b) > 0.20f && dist(*top, m.r, m.g, m.b) > 0.15f && dist(*bottom, m.r, m.g, m.b) > 0.15f;
+            if (steady && third) midFit = 1;
+#ifdef LG_DEBUG
+            fprintf(stderr, "  mid %d near %d switches %d third %d\n", nm, near, switches, third);
+#endif
+        }
+        free(mid);
+    }
+    qsort(d, n, sizeof(float), cmpf);
+    *spreadMid = fmaxf(d[n / 2], midFit);
+    *spread = d[(int)(n * 0.75f)];
+    free(d); free(all);
 }
 
 // Signed distance to a rounded rectangle centred in the icon (negative inside).
@@ -113,35 +189,42 @@ void lg_style_icon(uint8_t *px, int w, int h, size_t stride, const lg_params *p)
     }
 
     int style = p->style;
-    float spread = 0;
-    rgb bg = estimate_background(R, G, B, A, w, h, &spread);
+    float spread = 0, spreadMid = 0;
+    rgb bgTop, bgBottom;
+    estimate_background(R, G, B, A, w, h, &bgTop, &bgBottom, &spread, &spreadMid);
+    rgb bg = mixc(bgTop, bgBottom, 0.5f);
     float bgLum = lum(bg), bgSat = sat(bg);
+    if (spread > 0.25f) spread = 0.25f;
 
-    // Foreground weight from colour distance to the background.
+    // Foreground weight from colour distance to the background at that height.
     float t0 = 0.10f + spread, t1 = 0.30f + spread, fsum = 0, asum = 0, glyphMaxLum = 0;
-    for (int i = 0; i < N; i++) {
-        float dr = R[i] - bg.r, dg = G[i] - bg.g, db = B[i] - bg.b;
-        F[i] = smooth(t0, t1, sqrtf(dr * dr + dg * dg + db * db));
-        if (A[i] > 0.5f) { fsum += F[i]; asum += 1; }
-        if (F[i] > 0.5f) { float l = lum((rgb){ R[i], G[i], B[i] }); if (l > glyphMaxLum) glyphMaxLum = l; }
+    for (int y = 0; y < h; y++) {
+        rgb e = mixc(bgTop, bgBottom, smooth(0.08f, 0.92f, (y + 0.5f) / h));
+        for (int x = 0; x < w; x++) {
+            int i = y * w + x;
+            F[i] = smooth(t0, t1, dist(e, R[i], G[i], B[i]));
+            if (A[i] > 0.5f) { fsum += F[i]; asum += 1; }
+            if (F[i] > 0.5f) { float l = lum((rgb){ R[i], G[i], B[i] }); if (l > glyphMaxLum) glyphMaxLum = l; }
+        }
     }
-    // Busy, photo-like icons have no single background: use brightness instead,
-    // so the bright parts become the symbol.
-    // Busy = no clear background: the ring varies a lot (photos, scenes) or most
-    // of the icon differs from it.
-    // A big symbol on a plain background (Safari's compass on white) is not
-    // busy: that needs a background that varies too.
-    int busy = spread > 0.30f || (asum > 0 && fsum / asum > 0.62f && spread > 0.12f);
+    // Busy = no clear background: photos, game art, scenes. Either the edges
+    // vary a lot, or most of the icon differs from a background that is itself
+    // not quite even. (A big symbol on a plain background, like Safari's
+    // compass on white, is not busy.)
+    int busy = spreadMid > 0.20f || (asum > 0 && fsum / asum > 0.62f && spreadMid > 0.08f);
 #ifdef LG_DEBUG
-    fprintf(stderr, "bg %.2f %.2f %.2f spread %.3f fg %.2f\n", bg.r, bg.g, bg.b, spread, asum > 0 ? fsum / asum : 0);
+    fprintf(stderr, "top %.2f %.2f %.2f bottom %.2f %.2f %.2f spread %.3f mid %.3f fg %.2f busy %d\n", bgTop.r, bgTop.g, bgTop.b,
+            bgBottom.r, bgBottom.g, bgBottom.b, spread, spreadMid, asum > 0 ? fsum / asum : 0, busy);
 #endif
     if (busy && style != LG_DEFAULT) {
-        glyphMaxLum = 0;
         for (int i = 0; i < N; i++) {
             float l = lum((rgb){ R[i], G[i], B[i] });
-            F[i] = smooth(0.10f, 0.85f, l);   // mid-tones stay partly visible
-            if (l > glyphMaxLum) glyphMaxLum = l;
+            // A see-through monochrome version of the picture: brighter parts
+            // more solid, darker parts let more glass through.
+            F[i] = 0.20f + 0.60f * l;
+            (void)l;
         }
+        glyphMaxLum = 1;   // keep the picture's own light and shade
     }
     if (glyphMaxLum < 0.05f) glyphMaxLum = 1;
 
@@ -183,7 +266,8 @@ void lg_style_icon(uint8_t *px, int w, int h, size_t stride, const lg_params *p)
                 int dark = style == LG_CLEAR_DARK;
                 rgb glass = dark ? (rgb){ 0.06f, 0.06f, 0.08f } : (rgb){ 0.93f, 0.95f, 0.98f };
                 float glassA = dark ? 0.42f : 0.30f;
-                rgb glyph = mixc((rgb){ 0.86f, 0.87f, 0.90f }, white, glyphLight);
+                rgb glyph = busy ? mixc((rgb){ 0.32f, 0.33f, 0.36f }, white, glyphLight)   // monochrome picture
+                                 : mixc((rgb){ 0.86f, 0.87f, 0.90f }, white, glyphLight);
                 float glyphA = 0.97f;
                 float oa = mixf(glassA, glyphA, f);
                 // Premultiplied mix, then back to straight colour.
