@@ -1,0 +1,33 @@
+Architectures: iphoneos-arm64 iphoneos-arm64e
+Codename: ios
+Components: main
+Date: Sat, 19 Dec 2026 21:36:22 +0000
+Description: Lucent - a Liquid Glass look for iOS 15 - 17.3.1 (Dopamine & RootHide)
+Label: Lucent
+Origin: Lucent
+Suite: stable
+Version: 1.0
+MD5Sum:
+ b6f2875348fa0277327fc08fbba96971             1362 Packages
+ 241b95650bcf31e22be48fc31f5aa9d0              705 Packages.bz2
+ b6e4ce3b8c5ace5d1490a0a080ac2050              612 Packages.gz
+ 72c35510ebd8a26e176b66eec125abff              688 Packages.xz
+ 7ae94584e6a2112d9c72dfd4157c0bab              600 Packages.zst
+SHA1:
+ c36d630b9d0d8d49657ae3973b3ecc54d4ce4b6e             1362 Packages
+ 38cf6dd8c0f73caa1df89ff2e695f803c40af0a3              705 Packages.bz2
+ 71a15f2aeff652fa404d42135a04b0fa235ba6b5              612 Packages.gz
+ f041ed580d9dcf8da655aa5f0285bee0f1c4a127              688 Packages.xz
+ 9b8945ff90fc7ef9a083ebf56bf35e6e118bc11e              600 Packages.zst
+SHA256:
+ 21ef8ee4fb8ac7a0d0fcd2b497bcc90b72b20801c544cd8b314c30cb79248f71             1362 Packages
+ 25cbd419858ad2a99a9b846dd0e3d7feed5e132caa188d99b810cbf76296ff6b              705 Packages.bz2
+ 719fda557da799e386b42fbfee9706b01ae205c4c905626880d5d5ef6b9c2016              612 Packages.gz
+ 0203d5fb6fb5d4ecf8623dd284c684add9bdaead33feb772e7cc0ee1174075f7              688 Packages.xz
+ c3564e83d1c619270f608aff496feeb1aecc15d7bf5f1c3c156292a406fe25f0              600 Packages.zst
+SHA512:
+ 3d5cea9aad0c4f621002862d8b19778e1b8ba7c169b60b882dac4a8234625ddc525c609ed17017a6cfb3a896f0b1d1241fd87f9a2606ab5245f431e00be47f13             1362 Packages
+ 6313e6d7930763177ff5773ef8811dd5764f235042487078991d656b771101274d8b834c7b3dac65ad2e6f4f64185a2dad3ff90bca6a29563b919de8de0898ec              705 Packages.bz2
+ 3719b37a22f41ddbc16caad3e5256d63b8fd3a2b9fd1c331a0672fc6d6234942a3aa148a3729bd89575fee3bdedb1547e2ed72602e7c42ed35b34970bd2fa755              612 Packages.gz
+ bb5dec1b6f8c277820e29ce27c2caeccb180af4ea91091eafaf38f57690f4575daf29d09131bc3603052571c22428f6360c5890f76f2aba9403e8e3d9deb4ccd              688 Packages.xz
+ 130f85a9ab3960bf2e6f6cfb5f73d3be936022b643346928aef4a7ecbe40e81a345b3925b8574b69d211ba41bc6cc99e5d1bf11eb66df3492316e20cc0eb5beb              600 Packages.zst
