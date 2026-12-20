@@ -37,7 +37,6 @@ static float gTint[3] = { 0.25f, 0.55f, 1.0f };
 static BOOL  gIconGlass = YES;       // glass edge on icons
 static BOOL  gIconsOn = YES;
 static BOOL  gIsSpringBoard = NO;
-static float gWidgetClear = 0.25f;   // widget transparency, 0 = solid
 
 static NSDictionary *TintColors(void) {
     return @{ @"blue": @[@0.25, @0.55, @1.0],  @"purple": @[@0.62, @0.42, @1.0], @"pink": @[@1.0, @0.38, @0.62],
@@ -63,7 +62,6 @@ static void LoadPrefs(void) {
     gAreaOn[LGAreaOther]  = PBool(p, @"otherPanels", YES);
     gAreaOn[LGAreaApp]    = PBool(p, @"apps", YES);
     gIconsOn   = PBool(p, @"icons", YES);
-    gWidgetClear = fminf(fmaxf(PFloat(p, @"widgetClear", 25) / 100.f, 0), 0.7f);
     gIconStyle = (int)PFloat(p, @"iconStyle", LG_DEFAULT);
     if (gIconStyle < LG_DEFAULT || gIconStyle > LG_TINT_DARK) gIconStyle = LG_DEFAULT;
     gIconGlass = PBool(p, @"iconGlass", YES);
@@ -72,6 +70,17 @@ static void LoadPrefs(void) {
 }
 
 // ------------------------------------------------------------- glass decor ---
+
+// Lucent's glass layers never take part in hit testing. Some widgets (iOS 17
+// interactive widgets) find the tapped element by asking the layers under the
+// finger; a glass layer on top must not answer instead of the widget.
+@interface LGPassLayer : CALayer
+@end
+@implementation LGPassLayer
+- (CALayer *)hitTest:(CGPoint)p { return nil; }
+- (BOOL)containsPoint:(CGPoint)p { return NO; }
+@end
+
 
 static char kDecorKey, kAreaKey;
 
@@ -121,7 +130,7 @@ static void ApplyDecor(UIView *owner, const void *key, CALayer *host, CGRect fra
     }
     CALayer *tint, *rimMask; CAGradientLayer *sheen, *rimLayer;
     if (!decor) {
-        decor = [CALayer layer];
+        decor = [LGPassLayer layer];
         decor.name = @"LucentGlass";
         decor.allowsGroupOpacity = NO;
         tint = [CALayer layer];
@@ -191,7 +200,7 @@ static void ApplyPathDecor(UIView *owner, const void *key, CALayer *host, CGRect
     if (decor && ![decor.name isEqualToString:@"LucentGlassPath"]) { [decor removeFromSuperlayer]; decor = nil; }
     CAGradientLayer *sheen, *rim; CAShapeLayer *fillMask, *strokeMask;
     if (!decor) {
-        decor = [CALayer layer];
+        decor = [LGPassLayer layer];
         decor.name = @"LucentGlassPath";
         sheen = [CAGradientLayer layer]; rim = [CAGradientLayer layer];
         fillMask = [CAShapeLayer layer]; strokeMask = [CAShapeLayer layer];
@@ -509,30 +518,13 @@ static void DecorateWidget(UIView *iconView) {
     }
     objc_setAssociatedObject(iconView, &kWidgetContentKey, content, OBJC_ASSOCIATION_ASSIGN);
 
-    // Transparency: the widget is drawn see-through over a blur, like the
-    // clear widgets of iOS 26/27. Only while SpringBoard shows the widget
-    // normally (alpha 1, or the value set here), never during drags or edits.
-    float target = 1 - gWidgetClear;
-    if (content && gWidgetClear > 0.01f) {
-        if (!blur) {
-            blur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterial]];
-            blur.userInteractionEnabled = NO;
-            blur.clipsToBounds = YES;
-            if (@available(iOS 13.0, *)) blur.layer.cornerCurve = kCACornerCurveContinuous;
-            objc_setAssociatedObject(iconView, &kWidgetBlurKey, blur, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        }
-        if (blur.superview != content.superview) [content.superview insertSubview:blur belowSubview:content];
-        blur.frame = content.frame;
-        blur.layer.cornerRadius = radius;
-        BOOL normal = content.alpha > 0.99 || (setAlpha && fabs(content.alpha - setAlpha.doubleValue) < 0.001);
-        if (normal && fabs(content.alpha - target) > 0.001) content.alpha = target;
-        if (normal) objc_setAssociatedObject(iconView, &kWidgetAlphaKey, @(target), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        blur.hidden = !normal || content.hidden;
-    } else {
-        [blur removeFromSuperview]; objc_setAssociatedObject(iconView, &kWidgetBlurKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        if (content && setAlpha && fabs(content.alpha - setAlpha.doubleValue) < 0.001) content.alpha = 1;
-        objc_setAssociatedObject(iconView, &kWidgetAlphaKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
+    // (Versions 1.0.3 - 1.0.9 also made widgets see-through by inserting a blur
+    // view and lowering the widget's opacity. That changed the widget's view
+    // hierarchy and stopped taps from reaching it, so it is gone; clean up any
+    // leftover from those versions.)
+    if (blur) { [blur removeFromSuperview]; objc_setAssociatedObject(iconView, &kWidgetBlurKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+    if (content && setAlpha && fabs(content.alpha - setAlpha.doubleValue) < 0.001) content.alpha = 1;
+    objc_setAssociatedObject(iconView, &kWidgetAlphaKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
     // Glass edge and sheen on top of the widget.
     ApplyDecor(iconView, &kWidgetDecorKey, iconView.layer, rect, radius, nil, nil, NO);

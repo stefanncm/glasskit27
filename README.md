@@ -17,8 +17,7 @@ left), a soft sheen at the top and an adjustable tint:
 - Folders
 - Control Center modules
 - Notifications and banners (Lock Screen, Notification Center)
-- Widgets (Home Screen and Today view), with a **Widget Transparency** slider that makes
-  them see-through over a blur, like clear widgets on iOS 26/27
+- Widgets (Home Screen and Today view)
 - Menus and quick actions (long-press on an icon)
 - Other panels
 - Optional: rounded menus, alerts and pop-ups **inside apps**

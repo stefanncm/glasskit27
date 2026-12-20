@@ -200,32 +200,6 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>Makes widgets see-through over a blur, like clear widgets on iOS 26/27. Left = solid.</string>
-			<key>label</key>
-			<string>Widget Transparency</string>
-		</dict>
-		<dict>
-			<key>PostNotification</key>
-			<string>com.lucent.prefs/changed</string>
-			<key>cell</key>
-			<string>PSSliderCell</string>
-			<key>default</key>
-			<integer>25</integer>
-			<key>defaults</key>
-			<string>com.lucent.prefs</string>
-			<key>key</key>
-			<string>widgetClear</string>
-			<key>max</key>
-			<integer>70</integer>
-			<key>min</key>
-			<integer>0</integer>
-			<key>showValue</key>
-			<false/>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>footerText</key>
 			<string>Every app’s icon is restyled, including App Store apps. Tint Colour is used by the Tinted styles. Tap Respring at the top right to apply icon changes.</string>
 			<key>label</key>
 			<string>App Icons</string>
