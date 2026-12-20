@@ -116,6 +116,9 @@ static void RemoveDecor(UIView *v) {
 static void ApplyDecor(UIView *owner, const void *key, CALayer *host, CGRect frame, CGFloat radius,
                        CALayer *below, CALayer *above, BOOL overContent) {
     CALayer *decor = objc_getAssociatedObject(owner, key);
+    if (decor && ![decor.name isEqualToString:@"LucentGlass"]) {   // was drawn along an outline before
+        [decor removeFromSuperlayer]; decor = nil;
+    }
     CALayer *tint, *rimMask; CAGradientLayer *sheen, *rimLayer;
     if (!decor) {
         decor = [CALayer layer];
@@ -180,6 +183,60 @@ static void ApplyDecor(UIView *owner, const void *key, CALayer *host, CGRect fra
     [CATransaction commit];
 }
 
+// Glass along a custom outline (a mask shape), for menus whose shape is not a
+// rounded rectangle, like the Paste/Select menu with its pointer arrow. Edge
+// light and a faint sheen only: it is drawn over the menu's rows.
+static void ApplyPathDecor(UIView *owner, const void *key, CALayer *host, CGRect frame, CGPathRef path, CALayer *above) {
+    CALayer *decor = objc_getAssociatedObject(owner, key);
+    if (decor && ![decor.name isEqualToString:@"LucentGlassPath"]) { [decor removeFromSuperlayer]; decor = nil; }
+    CAGradientLayer *sheen, *rim; CAShapeLayer *fillMask, *strokeMask;
+    if (!decor) {
+        decor = [CALayer layer];
+        decor.name = @"LucentGlassPath";
+        sheen = [CAGradientLayer layer]; rim = [CAGradientLayer layer];
+        fillMask = [CAShapeLayer layer]; strokeMask = [CAShapeLayer layer];
+        fillMask.fillColor = UIColor.blackColor.CGColor;
+        strokeMask.fillColor = UIColor.clearColor.CGColor;
+        strokeMask.strokeColor = UIColor.blackColor.CGColor;
+        sheen.mask = fillMask; rim.mask = strokeMask;
+        sheen.startPoint = CGPointMake(0.5, 0); sheen.endPoint = CGPointMake(0.5, 0.55);
+        rim.startPoint = CGPointMake(0, 0); rim.endPoint = CGPointMake(1, 1);
+        [decor addSublayer:sheen]; [decor addSublayer:rim];
+        objc_setAssociatedObject(owner, key, decor, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    } else {
+        sheen = (CAGradientLayer *)decor.sublayers[0]; rim = (CAGradientLayer *)decor.sublayers[1];
+        fillMask = (CAShapeLayer *)sheen.mask; strokeMask = (CAShapeLayer *)rim.mask;
+    }
+    if (decor.superlayer != host || (above && above.superlayer == host && [host.sublayers indexOfObject:decor] < [host.sublayers indexOfObject:above])) {
+        [decor removeFromSuperlayer];
+        if (above && above.superlayer == host) [host insertSublayer:decor above:above]; else [host addSublayer:decor];
+    }
+    BOOL dark = owner.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+    float hi = gHighlights;
+    CGRect b = { CGPointZero, frame.size };
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    decor.frame = frame;
+    sheen.frame = b; rim.frame = b; fillMask.frame = b; strokeMask.frame = b;
+    fillMask.path = path; strokeMask.path = path;
+    strokeMask.lineWidth = 2.2;   // the outer half is cut off by the menu's own mask
+    sheen.colors = @[(id)[UIColor colorWithWhite:1 alpha:(dark ? 0.05 : 0.09) * hi].CGColor, (id)[UIColor colorWithWhite:1 alpha:0].CGColor];
+    rim.colors = @[(id)[UIColor colorWithWhite:1 alpha:0.75 * hi].CGColor, (id)[UIColor colorWithWhite:1 alpha:0.12 * hi].CGColor,
+                   (id)[UIColor colorWithWhite:1 alpha:0.08 * hi].CGColor, (id)[UIColor colorWithWhite:1 alpha:0.45 * hi].CGColor];
+    rim.locations = @[@0, @0.42, @0.62, @1];
+    [CATransaction commit];
+}
+
+// A shape mask (CAShapeLayer with a path) on this view's layer or its mask view.
+static CAShapeLayer *ShapeMaskOf(UIView *v) {
+    CALayer *m = v.layer.mask;
+    if (!m && v.maskView) m = v.maskView.layer;
+    if ([m isKindOfClass:CAShapeLayer.class] && ((CAShapeLayer *)m).path) return (CAShapeLayer *)m;
+    for (CALayer *sub in m.sublayers)   // sometimes the shape is one level down
+        if ([sub isKindOfClass:CAShapeLayer.class] && ((CAShapeLayer *)sub).path) return (CAShapeLayer *)sub;
+    return nil;
+}
+
 static BOOL InCCContainer(UIView *v);   // Control Center section below
 
 // Glass on a material view itself. `below`: insert under this layer (content).
@@ -223,6 +280,32 @@ static void UpdateDecor(UIView *v, CALayer *below) {
             }
             if (!covers) break;   // the blur is only part of this view: stop looking
             if ([anc isKindOfClass:UIWindow.class]) break;
+        }
+    }
+    // Shaped by a mask outline (the blur itself or a container it covers).
+    if (radius < 6 && gEnabled && gAreaOn[area]) {
+        UIView *child = nil;
+        for (UIView *t = v; t && ![t isKindOfClass:UIWindow.class]; child = t, t = t.superview) {
+            if (t != v) {
+                CGRect vf = [v convertRect:v.bounds toView:t], tb = t.bounds, inter = CGRectIntersection(vf, tb);
+                if (!(tb.size.width * tb.size.height > 0 && inter.size.width * inter.size.height >= 0.85 * tb.size.width * tb.size.height)) break;
+            }
+            CAShapeLayer *shape = ShapeMaskOf(t);
+            if (!shape) continue;
+            CGRect sb = t.bounds;
+            BOOL fs = sb.size.width >= screen.width * 0.9 && sb.size.height >= screen.height * 0.6;
+            if (fs || sb.size.width < 24 || sb.size.height < 24) break;
+            // The mask's frame is in t's coordinates; draw in t (above the blur's
+            // branch), or inside the blur itself when the mask is its own.
+            CALayer *host = t.layer;
+            CALayer *above = (t == v) ? nil : child.layer;
+            if (t == v) above = nil;
+            ApplyPathDecor(v, &kDecorKey, host, shape.frame, shape.path, above);
+            if (t == v) {   // inside the blur: keep it under the content
+                CALayer *d = objc_getAssociatedObject(v, &kDecorKey);
+                if (below && below.superlayer == host && d) { [d removeFromSuperlayer]; [host insertSublayer:d below:below]; }
+            }
+            return;
         }
     }
     BOOL fullScreen = b.size.width >= screen.width * 0.9 && b.size.height >= screen.height * 0.6;
@@ -596,13 +679,26 @@ static void RefreshAll(void) {
 
 %end
 
+// A blur either through the public effect, or through the private list of
+// background effects that UIKit uses for its own menus.
+static BOOL IsBlurView(UIVisualEffectView *v) {
+    if ([v.effect isKindOfClass:UIBlurEffect.class]) return YES;
+    SEL sel = NSSelectorFromString(@"backgroundEffects");
+    if ([v respondsToSelector:sel]) {
+        id list = ((id (*)(id, SEL))objc_msgSend)(v, sel);
+        if ([list isKindOfClass:NSArray.class])
+            for (id e in (NSArray *)list) if ([e isKindOfClass:UIBlurEffect.class]) return YES;
+    }
+    return NO;
+}
+
 %group Effects
 
 %hook UIVisualEffectView
 
 - (void)layoutSubviews {
     %orig;
-    if ([self.effect isKindOfClass:UIBlurEffect.class]) UpdateDecor(self, self.contentView.layer);
+    if (IsBlurView(self)) UpdateDecor(self, self.contentView.layer);
     else RemoveDecor(self);
 }
 
