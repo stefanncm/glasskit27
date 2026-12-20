@@ -457,12 +457,26 @@ static void DecorateCCModule(UIView *container) {
         [d removeFromSuperlayer]; objc_setAssociatedObject(container, &kCCDecorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         return;
     }
-    // Directly above the module's background (its largest material child), below
-    // its buttons and text; on top if the background isn't a direct child.
-    UIView *material = nil; CGFloat best = 0;
-    for (UIView *s in container.subviews)
-        if (IsMaterial(s) && s.bounds.size.width * s.bounds.size.height > best) { best = s.bounds.size.width * s.bounds.size.height; material = s; }
-    ApplyDecor(container, &kCCDecorKey, container.layer, b, MIN(radius, MIN(b.size.width, b.size.height) / 2), nil, material.layer, NO);
+    // Directly above the module's frosted background, below its content. In
+    // sliders the background is nested a few levels down, with the fill above it
+    // (seen in a diagnostic file from iOS 17.3.1), so search for the full-size
+    // material at any depth and draw in its parent, just above it.
+    UIView *material = nil;
+    NSMutableArray *queue = [NSMutableArray arrayWithArray:container.subviews];
+    for (int level = 0; level < 6 && queue.count && !material; level++) {
+        NSMutableArray *next = [NSMutableArray array];
+        for (UIView *v in queue) {
+            CGRect f = [v.superview convertRect:v.frame toView:container];
+            if (IsMaterial(v) && fabs(f.size.width - b.size.width) < 2 && fabs(f.size.height - b.size.height) < 2) { material = v; break; }
+            [next addObjectsFromArray:v.subviews];
+        }
+        queue = next;
+    }
+    CGFloat r = MIN(radius, MIN(b.size.width, b.size.height) / 2);
+    if (material && material.superview)
+        ApplyDecor(container, &kCCDecorKey, material.superview.layer, material.frame, r, nil, material.layer, NO);
+    else   // no frosted background found: on top, but never tint over the content
+        ApplyDecor(container, &kCCDecorKey, container.layer, b, r, nil, nil, YES);
 }
 
 // ---------------------------------------------------------------- widgets ---
@@ -697,6 +711,10 @@ static void DebugScan(void) {
 @end
 @interface CCUIContentModuleContentContainerView : UIView
 @end
+@interface _UIContextMenuListView : UIView
+@end
+@interface _UIEditMenuListView : UIView
+@end
 
 %group SBMaterials
 
@@ -824,6 +842,40 @@ static BOOL IsBlurView(UIVisualEffectView *v) {
     }
     return NO;
 }
+
+// Menus. A diagnostic file from iOS 17.3.1 showed that a long-press menu is
+// _UIContextMenuListView > a square clipping view > blur + rows, with no
+// rounding or mask on any of these views. So the glass goes on the menu list
+// view itself, with iOS 17's menu corner radius, on top of the rows (edge
+// light and a faint sheen only). The Paste/Select menu (_UIEditMenuListView)
+// comes from the same menu system.
+static char kMenuDecorKey;
+static void DecorateMenu(UIView *menu, CGFloat fallbackRadius) {
+    int area = gIsSpringBoard ? LGAreaMenu : LGAreaApp;
+    CGRect b = menu.bounds;
+    if (!menu.window || !gEnabled || !gAreaOn[area] || b.size.width < 30 || b.size.height < 24) {
+        CALayer *d = objc_getAssociatedObject(menu, &kMenuDecorKey);
+        [d removeFromSuperlayer]; objc_setAssociatedObject(menu, &kMenuDecorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+    CGFloat r = CornerRadiusFor(menu);
+    if (r < 4) r = fallbackRadius;
+    ApplyDecor(menu, &kMenuDecorKey, menu.layer, b, MIN(r, MIN(b.size.width, b.size.height) / 2), nil, nil, YES);
+}
+
+%group ContextMenus
+%hook _UIContextMenuListView
+- (void)layoutSubviews { %orig; DecorateMenu(self, 13); }
+- (void)didMoveToWindow { %orig; [self setNeedsLayout]; }
+%end
+%end
+
+%group EditMenus
+%hook _UIEditMenuListView
+- (void)layoutSubviews { %orig; DecorateMenu(self, 8); }
+- (void)didMoveToWindow { %orig; [self setNeedsLayout]; }
+%end
+%end
 
 %group Effects
 
@@ -974,6 +1026,8 @@ static void HookIcons(void) {
             HookIcons();
         }
         %init(Effects);
+        if (objc_getClass("_UIContextMenuListView")) %init(ContextMenus);
+        if (objc_getClass("_UIEditMenuListView")) %init(EditMenus);
 
         if (gIsSpringBoard)
             [NSTimer scheduledTimerWithTimeInterval:0.6 repeats:YES block:^(NSTimer *t) { if (gDebug) DebugScan(); }];
