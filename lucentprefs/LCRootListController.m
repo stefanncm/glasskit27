@@ -1,8 +1,11 @@
 #import <Preferences/PSListController.h>
 #import <Preferences/PSSpecifier.h>
+#import <UIKit/UIKit.h>
 #import <notify.h>
 
-@interface LCRootListController : PSListController
+#define kDomain @"com.lucent.prefs"
+
+@interface LCRootListController : PSListController <UIColorPickerViewControllerDelegate>
 @end
 
 @implementation LCRootListController
@@ -29,6 +32,71 @@
 - (void)respring {
     notify_post("com.lucent.prefs/changed");
     notify_post("com.lucent.respring");
+}
+
+// ---------------------------------------------------------- tint colour ---
+
+// The named colours of versions before 1.0.27, so an earlier choice carries over.
+static UIColor *NamedTint(NSString *name) {
+    NSDictionary *c = @{ @"blue": @[@0.25, @0.55, @1.0],  @"purple": @[@0.62, @0.42, @1.0], @"pink": @[@1.0, @0.38, @0.62],
+                         @"red": @[@1.0, @0.33, @0.30],   @"orange": @[@1.0, @0.60, @0.20], @"yellow": @[@1.0, @0.82, @0.20],
+                         @"green": @[@0.30, @0.82, @0.40], @"mint": @[@0.30, @0.88, @0.78],  @"teal": @[@0.25, @0.75, @0.90],
+                         @"graphite": @[@0.62, @0.64, @0.68] };
+    NSArray *v = c[name] ?: c[@"blue"];
+    return [UIColor colorWithRed:[v[0] doubleValue] green:[v[1] doubleValue] blue:[v[2] doubleValue] alpha:1];
+}
+
+- (UIColor *)currentTint {
+    NSUserDefaults *d = [[NSUserDefaults alloc] initWithSuiteName:kDomain];
+    NSString *hex = [d stringForKey:@"tintColor"];
+    unsigned int rgb = 0;
+    if (hex.length == 7 && [hex hasPrefix:@"#"] && [[NSScanner scannerWithString:[hex substringFromIndex:1]] scanHexInt:&rgb])
+        return [UIColor colorWithRed:((rgb >> 16) & 0xFF) / 255.0 green:((rgb >> 8) & 0xFF) / 255.0 blue:(rgb & 0xFF) / 255.0 alpha:1];
+    return NamedTint([d stringForKey:@"tint"] ?: @"blue");
+}
+
+- (void)pickTint {
+    UIColorPickerViewController *picker = [UIColorPickerViewController new];
+    picker.delegate = self;
+    picker.supportsAlpha = NO;
+    picker.selectedColor = [self currentTint];
+    picker.title = @"Tint Colour";
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)saveTint:(UIColor *)color {
+    CGFloat r = 0, g = 0, b = 0, a = 1;
+    if (![color getRed:&r green:&g blue:&b alpha:&a]) return;
+    r = MIN(MAX(r, 0), 1); g = MIN(MAX(g, 0), 1); b = MIN(MAX(b, 0), 1);
+    NSString *hex = [NSString stringWithFormat:@"#%02X%02X%02X", (int)lround(r * 255), (int)lround(g * 255), (int)lround(b * 255)];
+    [[[NSUserDefaults alloc] initWithSuiteName:kDomain] setObject:hex forKey:@"tintColor"];
+    notify_post("com.lucent.prefs/changed");
+    [self reloadSpecifiers];
+}
+
+- (void)colorPickerViewController:(UIColorPickerViewController *)picker didSelectColor:(UIColor *)color continuously:(BOOL)continuously {
+    if (!continuously) [self saveTint:color];
+}
+
+- (void)colorPickerViewControllerDidFinish:(UIColorPickerViewController *)picker {
+    [self saveTint:picker.selectedColor];
+}
+
+// A swatch of the current colour on the Tint Colour row.
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell = [super tableView:tableView cellForRowAtIndexPath:indexPath];
+    if ([cell.textLabel.text isEqualToString:@"Tint Colour"]) {
+        UIView *swatch = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 26, 26)];
+        swatch.backgroundColor = [self currentTint];
+        swatch.layer.cornerRadius = 13;
+        swatch.layer.borderWidth = 1;
+        swatch.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.35].CGColor;
+        cell.accessoryView = swatch;
+    } else if ([cell.accessoryView isKindOfClass:UIView.class] && cell.accessoryView.layer.cornerRadius == 13 &&
+               ![cell.accessoryView isKindOfClass:UISwitch.class] && ![cell.accessoryView isKindOfClass:UISlider.class]) {
+        cell.accessoryView = nil;   // a reused cell that showed the swatch before
+    }
+    return cell;
 }
 
 @end

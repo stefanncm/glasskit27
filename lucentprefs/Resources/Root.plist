@@ -222,7 +222,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>Every app’s icon is restyled, including App Store apps. Tint Colour is used by the Tinted styles. Tap Respring at the top right to apply icon changes.</string>
+			<string>Every app’s icon is restyled, including App Store apps. Tint Colour (any colour, from the colour picker) is used by the Tinted styles. Tap Respring at the top right to apply icon changes.</string>
 			<key>label</key>
 			<string>App Icons</string>
 		</dict>
@@ -275,46 +275,12 @@
 			</array>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.lucent.prefs/changed</string>
+			<key>action</key>
+			<string>pickTint</string>
 			<key>cell</key>
-			<string>PSLinkListCell</string>
-			<key>default</key>
-			<string>blue</string>
-			<key>defaults</key>
-			<string>com.lucent.prefs</string>
-			<key>detail</key>
-			<string>PSListItemsController</string>
-			<key>key</key>
-			<string>tint</string>
+			<string>PSButtonCell</string>
 			<key>label</key>
 			<string>Tint Colour</string>
-			<key>validTitles</key>
-			<array>
-				<string>Blue</string>
-				<string>Purple</string>
-				<string>Pink</string>
-				<string>Red</string>
-				<string>Orange</string>
-				<string>Yellow</string>
-				<string>Green</string>
-				<string>Mint</string>
-				<string>Teal</string>
-				<string>Graphite</string>
-			</array>
-			<key>validValues</key>
-			<array>
-				<string>blue</string>
-				<string>purple</string>
-				<string>pink</string>
-				<string>red</string>
-				<string>orange</string>
-				<string>yellow</string>
-				<string>green</string>
-				<string>mint</string>
-				<string>teal</string>
-				<string>graphite</string>
-			</array>
 		</dict>
 		<dict>
 			<key>PostNotification</key>

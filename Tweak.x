@@ -73,8 +73,16 @@ static void LoadPrefs(void) {
     BOOL debugWasOn = gDebug;
     gDebug     = PBool(p, @"debug", NO);
     if (gDebug && !debugWasOn) { gDebugMenus = 0; gDebugSliders = 0; [gDebugSeen removeAllObjects]; }
-    NSArray *t = TintColors()[[p[@"tint"] isKindOfClass:NSString.class] ? p[@"tint"] : @"blue"] ?: TintColors()[@"blue"];
-    for (int i = 0; i < 3; i++) gTint[i] = [t[i] floatValue];
+    // Tint colour: a hex colour from the colour picker ("#RRGGBB"), or one of the
+    // named colours of versions before 1.0.27.
+    NSString *hex = [p[@"tintColor"] isKindOfClass:NSString.class] ? p[@"tintColor"] : nil;
+    unsigned int rgb = 0;
+    if (hex.length == 7 && [hex hasPrefix:@"#"] && [[NSScanner scannerWithString:[hex substringFromIndex:1]] scanHexInt:&rgb]) {
+        gTint[0] = ((rgb >> 16) & 0xFF) / 255.f; gTint[1] = ((rgb >> 8) & 0xFF) / 255.f; gTint[2] = (rgb & 0xFF) / 255.f;
+    } else {
+        NSArray *t = TintColors()[[p[@"tint"] isKindOfClass:NSString.class] ? p[@"tint"] : @"blue"] ?: TintColors()[@"blue"];
+        for (int i = 0; i < 3; i++) gTint[i] = [t[i] floatValue];
+    }
 }
 
 // ------------------------------------------------------------- glass decor ---

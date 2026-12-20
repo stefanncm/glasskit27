@@ -45,7 +45,7 @@ Every icon is restyled, including App Store apps, like Home Screen → Customize
 | Default | the original icon with a glass edge and sheen |
 | Dark | dark glass background, the symbol keeps its colour (a white symbol on green becomes a green symbol) |
 | Clear (Light / Dark) | white symbol on see-through glass |
-| Tinted (Light / Dark) | the symbol in your tint colour: Blue, Purple, Pink, Red, Orange, Yellow, Green, Mint, Teal or Graphite |
+| Tinted (Light / Dark) | the symbol in your tint colour, any colour you pick with the colour picker |
 
 Lucent finds each icon's background colour and separates the symbol from it. That works
 best on flat icons, which most are. Photo-like icons are kept whole and dimmed (Dark) or
