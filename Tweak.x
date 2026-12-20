@@ -114,7 +114,7 @@ static void RemoveDecor(UIView *v) {
 // `radius`, inserted below `below` or above `above` (else on top). The layers are
 // kept on `owner` under `key`.
 static void ApplyDecor(UIView *owner, const void *key, CALayer *host, CGRect frame, CGFloat radius,
-                       CALayer *below, CALayer *above) {
+                       CALayer *below, CALayer *above, BOOL overContent) {
     CALayer *decor = objc_getAssociatedObject(owner, key);
     CALayer *tint, *rimMask; CAGradientLayer *sheen, *rimLayer;
     if (!decor) {
@@ -158,6 +158,7 @@ static void ApplyDecor(UIView *owner, const void *key, CALayer *host, CGRect fra
 
     BOOL dark = owner.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     float tintAlpha = gGlass > 0.5f ? (gGlass - 0.5f) / 0.5f * (dark ? 0.45f : 0.55f) : 0;
+    if (overContent) tintAlpha = 0;   // on top of menu rows: never wash out their text
     float hi = gHighlights;
     CGRect b = { CGPointZero, frame.size };
 
@@ -167,7 +168,7 @@ static void ApplyDecor(UIView *owner, const void *key, CALayer *host, CGRect fra
     tint.frame = b; sheen.frame = b; rimLayer.frame = b; rimMask.frame = b;
     tint.cornerRadius = radius; sheen.cornerRadius = radius;
     tint.backgroundColor = (dark ? [UIColor colorWithWhite:0.08 alpha:tintAlpha] : [UIColor colorWithWhite:1 alpha:tintAlpha]).CGColor;
-    sheen.colors = @[(id)[UIColor colorWithWhite:1 alpha:(dark ? 0.10 : 0.18) * hi].CGColor, (id)[UIColor colorWithWhite:1 alpha:0].CGColor];
+    sheen.colors = @[(id)[UIColor colorWithWhite:1 alpha:(dark ? 0.10 : 0.18) * hi * (overContent ? 0.5 : 1)].CGColor, (id)[UIColor colorWithWhite:1 alpha:0].CGColor];
     rimLayer.colors = @[(id)[UIColor colorWithWhite:1 alpha:0.75 * hi].CGColor,
                         (id)[UIColor colorWithWhite:1 alpha:0.12 * hi].CGColor,
                         (id)[UIColor colorWithWhite:1 alpha:0.08 * hi].CGColor,
@@ -197,12 +198,39 @@ static void UpdateDecor(UIView *v, CALayer *below) {
     CGRect b = v.bounds;
     CGSize screen = UIScreen.mainScreen.bounds.size;
     CGFloat radius = CornerRadiusFor(v);
+
+    // Menus (long-press menus, Paste/Select menus, many popovers) have a square
+    // blur, rounded by a container further up that clips it. Draw the glass in
+    // that container's shape, directly above the branch holding the blur.
+    if (radius < 6) {
+        UIView *child = v;
+        for (UIView *anc = v.superview; anc && anc != v.window; child = anc, anc = anc.superview) {
+            if (child != v && [child.superview isKindOfClass:UIWindow.class]) break;
+            CGFloat r = anc.layer.cornerRadius;
+            CGRect ab = anc.bounds;
+            BOOL clips = anc.clipsToBounds || anc.layer.masksToBounds || anc.layer.mask;
+            CGRect vf = [v convertRect:v.bounds toView:anc];
+            CGRect inter = CGRectIntersection(vf, ab);
+            BOOL covers = ab.size.width * ab.size.height > 0 &&
+                          inter.size.width * inter.size.height >= 0.85 * ab.size.width * ab.size.height;
+            if (clips && r >= 6 && covers) {
+                BOOL fs = ab.size.width >= screen.width * 0.9 && ab.size.height >= screen.height * 0.6;
+                if (gEnabled && gAreaOn[area] && !fs && ab.size.width >= 24 && ab.size.height >= 24) {
+                    ApplyDecor(v, &kDecorKey, anc.layer, ab, MIN(r, MIN(ab.size.width, ab.size.height) / 2), nil, child.layer, YES);
+                    return;
+                }
+                break;
+            }
+            if (!covers) break;   // the blur is only part of this view: stop looking
+            if ([anc isKindOfClass:UIWindow.class]) break;
+        }
+    }
     BOOL fullScreen = b.size.width >= screen.width * 0.9 && b.size.height >= screen.height * 0.6;
     BOOL ok = gEnabled && gAreaOn[area] && !fullScreen && radius >= 6 && b.size.width >= 24 && b.size.height >= 24;
     if (area == LGAreaApp && radius < 8) ok = NO;   // only rounded menus, alerts, popovers in apps
     if (!ok) { RemoveDecor(v); return; }
 
-    ApplyDecor(v, &kDecorKey, v.layer, b, radius, below, nil);
+    ApplyDecor(v, &kDecorKey, v.layer, b, radius, below, nil, NO);
 }
 
 // ------------------------------------------------------------------- dock ---
@@ -288,7 +316,7 @@ static void DecorateDock(UIView *dock) {
     radius = MIN(radius, MIN(bg.bounds.size.width, bg.bounds.size.height) / 2);
     // Drawn inside the kept material, on top of its blur, so it has exactly its
     // shape and moves with it.
-    ApplyDecor(dock, &kDockDecorKey, bg.layer, bg.bounds, radius, nil, nil);
+    ApplyDecor(dock, &kDockDecorKey, bg.layer, bg.bounds, radius, nil, nil, NO);
 }
 
 // --------------------------------------------------------- control center ---
@@ -324,7 +352,7 @@ static void DecorateCCModule(UIView *container) {
     UIView *material = nil; CGFloat best = 0;
     for (UIView *s in container.subviews)
         if (IsMaterial(s) && s.bounds.size.width * s.bounds.size.height > best) { best = s.bounds.size.width * s.bounds.size.height; material = s; }
-    ApplyDecor(container, &kCCDecorKey, container.layer, b, MIN(radius, MIN(b.size.width, b.size.height) / 2), nil, material.layer);
+    ApplyDecor(container, &kCCDecorKey, container.layer, b, MIN(radius, MIN(b.size.width, b.size.height) / 2), nil, material.layer, NO);
 }
 
 // ---------------------------------------------------------------- widgets ---
@@ -424,7 +452,7 @@ static void DecorateWidget(UIView *iconView) {
     }
 
     // Glass edge and sheen on top of the widget.
-    ApplyDecor(iconView, &kWidgetDecorKey, iconView.layer, rect, radius, nil, nil);
+    ApplyDecor(iconView, &kWidgetDecorKey, iconView.layer, rect, radius, nil, nil, NO);
 }
 
 // Re-applies after a settings change: walks the view tree of every window.
