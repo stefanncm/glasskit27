@@ -383,8 +383,17 @@ static void RoundSliders(UIView *v, int depth) {
             // it sits in a wider container).
             CGFloat r = MIN(s.bounds.size.width, s.bounds.size.height) / 2;   // sliders are capsules
             if (r > 0) {
-                if (fabs(s.layer.cornerRadius - r) > 0.5) SetContinuousRadius(s, r);
+                if (RadiusDiffers(s, r)) SetContinuousRadius(s, r);
                 RoundFullSize(s, s.bounds.size, r, 8);
+                // Wrappers around the slider of the same size (the flashlight
+                // slider sits in a rounded wrapper view) and the backgrounds in
+                // them take the capsule too, or their own corners show behind it.
+                for (UIView *a = s.superview; a && a != v.superview; a = a.superview) {
+                    if (!SameSize(a.bounds.size, s.bounds.size)) break;
+                    if (a.layer.cornerRadius > 0 && RadiusDiffers(a, r)) SetContinuousRadius(a, r);
+                    RoundFullSize(a, a.bounds.size, r, 3);
+                    if (a == v) break;
+                }
                 SquareSliderFillClips(s, s.bounds.size.height, 8);
             }
             continue;
