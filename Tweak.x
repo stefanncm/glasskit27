@@ -18,6 +18,7 @@
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import <notify.h>
+#import <dlfcn.h>
 #import "LGIconStyler.h"
 
 #define kDomain  @"com.lucent.prefs"
@@ -173,6 +174,8 @@ static void ApplyDecor(UIView *owner, const void *key, CALayer *host, CGRect fra
     [CATransaction commit];
 }
 
+static BOOL InCCContainer(UIView *v);   // Control Center section below
+
 // Glass on a material view itself. `below`: insert under this layer (content).
 static void UpdateDecor(UIView *v, CALayer *below) {
     if (!v.window) return;
@@ -184,6 +187,7 @@ static void UpdateDecor(UIView *v, CALayer *below) {
     // decorating each of them draws overlapping shapes. The dock gets exactly
     // one glass shape from the SBDockView hook instead.
     if (area == LGAreaDock) { RemoveDecor(v); return; }
+    if (area == LGAreaCC && InCCContainer(v)) { RemoveDecor(v); return; }
 
     CGRect b = v.bounds;
     CGSize screen = UIScreen.mainScreen.bounds.size;
@@ -229,19 +233,93 @@ static UIView *DockBackground(UIView *dock) {
     return nil;
 }
 
+// The dock is built from more than one background layer (frosted views of
+// slightly different frames). With glass on, Lucent keeps exactly one: the
+// largest material gets the glass, and the dock's other background layers are
+// hidden with an empty mask (not alpha or hidden, which SpringBoard animates).
+static char kDockHiddenKey;
+static CALayer *EmptyMask(void) { CALayer *m = [CALayer layer]; m.name = @"LucentHide"; return m; }
+
+static void CollectDockBackgrounds(UIView *v, int depth, NSMutableArray *out) {
+    for (UIView *s in v.subviews) {
+        NSString *n = NSStringFromClass(s.class);
+        if ([n containsString:@"Icon"]) continue;   // the icons themselves
+        BOOL background = IsMaterial(s) || [n containsString:@"Background"] || [n containsString:@"Platter"] ||
+                          [n containsString:@"Highlight"] || [n containsString:@"Shadow"] || [n containsString:@"Effect"];
+        if (background) [out addObject:s];
+        else if (depth > 0) CollectDockBackgrounds(s, depth - 1, out);
+    }
+}
+
+static void RestoreDockBackgrounds(UIView *dock) {
+    NSHashTable *hidden = objc_getAssociatedObject(dock, &kDockHiddenKey);
+    for (UIView *v in hidden.allObjects) if ([v.layer.mask.name isEqualToString:@"LucentHide"]) v.layer.mask = nil;
+    objc_setAssociatedObject(dock, &kDockHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
 static void DecorateDock(UIView *dock) {
     UIView *bg = dock.window ? DockBackground(dock) : nil;
     CALayer *decor = objc_getAssociatedObject(dock, &kDockDecorKey);
     if (!bg || !gEnabled || !gAreaOn[LGAreaDock]) {
         if (decor) { [decor removeFromSuperlayer]; objc_setAssociatedObject(dock, &kDockDecorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+        RestoreDockBackgrounds(dock);
         return;
     }
+    // Hide every other background layer of the dock, so only one shape shows.
+    NSMutableArray *backgrounds = [NSMutableArray array];
+    CollectDockBackgrounds(dock, 3, backgrounds);
+    NSHashTable *hidden = objc_getAssociatedObject(dock, &kDockHiddenKey);
+    if (!hidden) { hidden = [NSHashTable weakObjectsHashTable]; objc_setAssociatedObject(dock, &kDockHiddenKey, hidden, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+    for (UIView *v in backgrounds) {
+        if (v == bg || [bg isDescendantOfView:v] || [v isDescendantOfView:bg]) continue;
+        if (!v.layer.mask) { v.layer.mask = EmptyMask(); [hidden addObject:v]; }
+    }
+    // The kept one must not be masked by an earlier pass.
+    for (UIView *v = bg; v && v != dock; v = v.superview)
+        if ([v.layer.mask.name isEqualToString:@"LucentHide"]) v.layer.mask = nil;
+
     // Rounded (floating dock on Face ID iPhones) or square (full width).
     CGFloat radius = CornerRadiusFor(bg);
     radius = MIN(radius, MIN(bg.bounds.size.width, bg.bounds.size.height) / 2);
-    // Drawn inside the visible material itself, on top of its blur, so it has
-    // exactly its shape and moves with it.
+    // Drawn inside the kept material, on top of its blur, so it has exactly its
+    // shape and moves with it.
     ApplyDecor(dock, &kDockDecorKey, bg.layer, bg.bounds, radius, nil, nil);
+}
+
+// --------------------------------------------------------- control center ---
+
+// Every Control Center module sits in a rounded container. Decorating the
+// container (not the module's own background, which differs per module: the
+// music module draws its own) gives every module exactly one glass edge.
+static char kCCDecorKey;
+static Class gCCContainerClass;
+
+static BOOL InCCContainer(UIView *v) {
+    if (!gCCContainerClass) return NO;
+    for (UIView *s = v; s; s = s.superview) if ([s isKindOfClass:gCCContainerClass]) return YES;
+    return NO;
+}
+
+static void DecorateCCModule(UIView *container) {
+    CGRect b = container.bounds;
+    CGFloat radius = CornerRadiusFor(container);
+    for (UIView *s in container.subviews)   // rounding may be on a full-size child
+        if (radius <= 0 && fabs(s.bounds.size.width - b.size.width) < 2 && fabs(s.bounds.size.height - b.size.height) < 2)
+            radius = CornerRadiusFor(s);
+    CGSize screen = UIScreen.mainScreen.bounds.size;
+    BOOL ok = container.window && gEnabled && gAreaOn[LGAreaCC] && radius >= 6 && b.size.width >= 30 && b.size.height >= 30 &&
+              !(b.size.width >= screen.width * 0.9 && b.size.height >= screen.height * 0.6);
+    if (!ok) {
+        CALayer *d = objc_getAssociatedObject(container, &kCCDecorKey);
+        [d removeFromSuperlayer]; objc_setAssociatedObject(container, &kCCDecorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+    // Directly above the module's background (its largest material child), below
+    // its buttons and text; on top if the background isn't a direct child.
+    UIView *material = nil; CGFloat best = 0;
+    for (UIView *s in container.subviews)
+        if (IsMaterial(s) && s.bounds.size.width * s.bounds.size.height > best) { best = s.bounds.size.width * s.bounds.size.height; material = s; }
+    ApplyDecor(container, &kCCDecorKey, container.layer, b, MIN(radius, MIN(b.size.width, b.size.height) / 2), nil, material.layer);
 }
 
 // ---------------------------------------------------------------- widgets ---
@@ -348,7 +426,7 @@ static void DecorateWidget(UIView *iconView) {
 static void Refresh(UIView *v) {
     for (UIView *s in v.subviews) Refresh(s);
     NSString *n = NSStringFromClass(v.class);
-    if (IsMaterial(v) || [n containsString:@"DockView"] || [n isEqualToString:@"SBIconView"]) [v setNeedsLayout];
+    if (IsMaterial(v) || [n containsString:@"DockView"] || [n isEqualToString:@"SBIconView"] || [n hasPrefix:@"CCUIContentModule"]) [v setNeedsLayout];
 }
 
 static void RefreshAll(void) {
@@ -367,6 +445,8 @@ static void RefreshAll(void) {
 @interface SBDockView : UIView
 @end
 @interface SBIconView : UIView
+@end
+@interface CCUIContentModuleContentContainerView : UIView
 @end
 
 %group SBMaterials
@@ -436,6 +516,24 @@ static void RefreshAll(void) {
 }
 
 - (void)traitCollectionDidChange:(UITraitCollection *)previous {
+    %orig;
+    [self setNeedsLayout];
+}
+
+%end
+
+%end
+
+%group ControlCenter
+
+%hook CCUIContentModuleContentContainerView
+
+- (void)layoutSubviews {
+    %orig;
+    DecorateCCModule(self);
+}
+
+- (void)didMoveToWindow {
     %orig;
     [self setNeedsLayout];
 }
@@ -606,6 +704,11 @@ static void HookIcons(void) {
             if (objc_getClass("SBWallpaperEffectView")) %init(SBWallpaperEffect);
             if (objc_getClass("SBDockView")) %init(Dock);
             if (objc_getClass("SBIconView")) %init(Widgets);
+            // Control Center's UI may load later than SpringBoard's own classes.
+            if (!objc_getClass("CCUIContentModuleContentContainerView"))
+                dlopen("/System/Library/PrivateFrameworks/ControlCenterUI.framework/ControlCenterUI", RTLD_LAZY);
+            gCCContainerClass = objc_getClass("CCUIContentModuleContentContainerView");
+            if (gCCContainerClass) %init(ControlCenter);
             HookIcons();
         }
         %init(Effects);
