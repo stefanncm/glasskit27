@@ -36,6 +36,7 @@ static float gTint[3] = { 0.25f, 0.55f, 1.0f };
 static BOOL  gIconGlass = YES;       // glass edge on icons
 static BOOL  gIconsOn = YES;
 static BOOL  gIsSpringBoard = NO;
+static float gWidgetClear = 0.25f;   // widget transparency, 0 = solid
 
 static NSDictionary *TintColors(void) {
     return @{ @"blue": @[@0.25, @0.55, @1.0],  @"purple": @[@0.62, @0.42, @1.0], @"pink": @[@1.0, @0.38, @0.62],
@@ -61,6 +62,7 @@ static void LoadPrefs(void) {
     gAreaOn[LGAreaOther]  = PBool(p, @"otherPanels", YES);
     gAreaOn[LGAreaApp]    = PBool(p, @"apps", YES);
     gIconsOn   = PBool(p, @"icons", YES);
+    gWidgetClear = fminf(fmaxf(PFloat(p, @"widgetClear", 25) / 100.f, 0), 0.7f);
     gIconStyle = (int)PFloat(p, @"iconStyle", LG_DEFAULT);
     if (gIconStyle < LG_DEFAULT || gIconStyle > LG_TINT_DARK) gIconStyle = LG_DEFAULT;
     gIconGlass = PBool(p, @"iconGlass", YES);
@@ -205,43 +207,130 @@ static BOOL IsMaterial(UIView *v) {
     return (mt && [v isKindOfClass:mt]) || (wp && [v isKindOfClass:wp]) || [v isKindOfClass:UIVisualEffectView.class];
 }
 
-// The view that draws the dock's background: SBDockView's backgroundView, or
-// else its largest material / background subview.
-static UIView *DockBackground(UIView *dock) {
-    UIView *bg = nil;
-    @try { id v = [dock valueForKey:@"backgroundView"]; if ([v isKindOfClass:UIView.class]) bg = v; }
-    @catch (NSException *e) { bg = nil; }
-    if (bg && [bg isDescendantOfView:dock] && bg.bounds.size.width >= 100) return bg;
-    bg = nil;
-    CGFloat best = 0;
-    for (UIView *s in dock.subviews) {
-        NSString *n = NSStringFromClass(s.class);
-        if (!IsMaterial(s) && ![n containsString:@"Background"] && ![n containsString:@"Platter"]) continue;
-        CGFloat area = s.bounds.size.width * s.bounds.size.height;
-        if (area > best) { best = area; bg = s; }
+// The frosted view that is actually visible as the dock: the largest visible
+// material inside SBDockView (searched a few levels down).
+static void FindLargestMaterial(UIView *v, int depth, UIView **best, CGFloat *bestArea) {
+    for (UIView *s in v.subviews) {
+        if (s.hidden || s.alpha < 0.01) continue;
+        if (IsMaterial(s)) {
+            CGFloat area = s.bounds.size.width * s.bounds.size.height;
+            if (area > *bestArea) { *bestArea = area; *best = s; }
+        }
+        if (depth > 0) FindLargestMaterial(s, depth - 1, best, bestArea);
     }
-    return bg;
+}
+
+static UIView *DockBackground(UIView *dock) {
+    UIView *best = nil; CGFloat area = 0;
+    FindLargestMaterial(dock, 5, &best, &area);
+    if (best && best.bounds.size.width >= 100) return best;
+    @try { id v = [dock valueForKey:@"backgroundView"]; if ([v isKindOfClass:UIView.class] && [v isDescendantOfView:dock]) return v; }
+    @catch (NSException *e) {}
+    return nil;
 }
 
 static void DecorateDock(UIView *dock) {
     UIView *bg = dock.window ? DockBackground(dock) : nil;
-    CALayer *old = objc_getAssociatedObject(dock, &kDockDecorKey);
-    if (!bg || !gEnabled || !gAreaOn[LGAreaDock] || !bg.superview || bg.hidden || bg.alpha < 0.01) {
-        if (old) { [old removeFromSuperlayer]; objc_setAssociatedObject(dock, &kDockDecorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+    CALayer *decor = objc_getAssociatedObject(dock, &kDockDecorKey);
+    if (!bg || !gEnabled || !gAreaOn[LGAreaDock]) {
+        if (decor) { [decor removeFromSuperlayer]; objc_setAssociatedObject(dock, &kDockDecorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
         return;
     }
     // Rounded (floating dock on Face ID iPhones) or square (full width).
     CGFloat radius = CornerRadiusFor(bg);
-    if (radius <= 0) for (UIView *s in bg.subviews) if (s.layer.cornerRadius > radius && CGRectEqualToRect(s.frame, bg.bounds)) radius = s.layer.cornerRadius;
     radius = MIN(radius, MIN(bg.bounds.size.width, bg.bounds.size.height) / 2);
-    // Directly above the background, below the icons.
-    ApplyDecor(dock, &kDockDecorKey, bg.superview.layer, bg.frame, radius, nil, bg.layer);
+    // Drawn inside the visible material itself, on top of its blur, so it has
+    // exactly its shape and moves with it.
+    ApplyDecor(dock, &kDockDecorKey, bg.layer, bg.bounds, radius, nil, nil);
+}
+
+// ---------------------------------------------------------------- widgets ---
+
+static char kWidgetDecorKey, kWidgetBlurKey, kWidgetContentKey, kWidgetAlphaKey;
+
+// The widget's content: the outermost view inside the icon view that covers the
+// widget's frame. Its corner radius is the widget's.
+static UIView *WidgetContent(UIView *iconView, CGRect rect, UIView *skip, CGFloat *radius) {
+    NSMutableArray *queue = [NSMutableArray arrayWithArray:iconView.subviews];
+    UIView *found = nil;
+    for (int level = 0; level < 4 && queue.count && !found; level++) {
+        NSMutableArray *next = [NSMutableArray array];
+        for (UIView *s in queue) {
+            if (s == skip) continue;
+            CGRect f = [s.superview convertRect:s.frame toView:iconView];
+            if (fabs(f.size.width - rect.size.width) < 4 && fabs(f.size.height - rect.size.height) < 4) { found = s; break; }
+            [next addObjectsFromArray:s.subviews];
+        }
+        queue = next;
+    }
+    *radius = 0;
+    // The rounding may be on the content view or a little deeper.
+    for (UIView *v = found; v && *radius <= 0; v = v.subviews.firstObject) {
+        if (v.layer.cornerRadius > 4) *radius = v.layer.cornerRadius;
+        if (!CGSizeEqualToSize(v.bounds.size, found.bounds.size)) break;
+    }
+    if (*radius <= 0) *radius = MIN(22, MIN(rect.size.width, rect.size.height) / 2);
+    return found;
+}
+
+static void DecorateWidget(UIView *iconView) {
+    id icon = [iconView respondsToSelector:@selector(icon)] ? [iconView performSelector:@selector(icon)] : nil;
+    BOOL isWidget = icon && [NSStringFromClass([icon class]) containsString:@"Widget"];
+    UIVisualEffectView *blur = objc_getAssociatedObject(iconView, &kWidgetBlurKey);
+    UIView *content = objc_getAssociatedObject(iconView, &kWidgetContentKey);
+    NSNumber *setAlpha = objc_getAssociatedObject(iconView, &kWidgetAlphaKey);
+
+    if (!isWidget || !iconView.window || !gEnabled || !gAreaOn[LGAreaWidget]) {
+        CALayer *d = objc_getAssociatedObject(iconView, &kWidgetDecorKey);
+        [d removeFromSuperlayer]; objc_setAssociatedObject(iconView, &kWidgetDecorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [blur removeFromSuperview]; objc_setAssociatedObject(iconView, &kWidgetBlurKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (content && setAlpha && fabs(content.alpha - setAlpha.doubleValue) < 0.001) content.alpha = 1;
+        objc_setAssociatedObject(iconView, &kWidgetAlphaKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+
+    CGRect rect = iconView.bounds;
+    if ([iconView respondsToSelector:@selector(iconImageFrame)])
+        rect = ((CGRect (*)(id, SEL))objc_msgSend)(iconView, @selector(iconImageFrame));
+    if (rect.size.width < 40 || rect.size.height < 40) return;
+    CGFloat radius;
+    content = WidgetContent(iconView, rect, blur, &radius);
+    objc_setAssociatedObject(iconView, &kWidgetContentKey, content, OBJC_ASSOCIATION_ASSIGN);
+
+    // Transparency: the widget is drawn see-through over a blur, like the
+    // clear widgets of iOS 26/27. Only while SpringBoard shows the widget
+    // normally (alpha 1, or the value set here), never during drags or edits.
+    float target = 1 - gWidgetClear;
+    if (content && gWidgetClear > 0.01f) {
+        if (!blur) {
+            blur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterial]];
+            blur.userInteractionEnabled = NO;
+            blur.clipsToBounds = YES;
+            if (@available(iOS 13.0, *)) blur.layer.cornerCurve = kCACornerCurveContinuous;
+            objc_setAssociatedObject(iconView, &kWidgetBlurKey, blur, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (blur.superview != content.superview) [content.superview insertSubview:blur belowSubview:content];
+        blur.frame = content.frame;
+        blur.layer.cornerRadius = radius;
+        BOOL normal = content.alpha > 0.99 || (setAlpha && fabs(content.alpha - setAlpha.doubleValue) < 0.001);
+        if (normal && fabs(content.alpha - target) > 0.001) content.alpha = target;
+        if (normal) objc_setAssociatedObject(iconView, &kWidgetAlphaKey, @(target), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        blur.hidden = !normal || content.hidden;
+    } else {
+        [blur removeFromSuperview]; objc_setAssociatedObject(iconView, &kWidgetBlurKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (content && setAlpha && fabs(content.alpha - setAlpha.doubleValue) < 0.001) content.alpha = 1;
+        objc_setAssociatedObject(iconView, &kWidgetAlphaKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+
+    // Glass edge and sheen on top of the widget.
+    ApplyDecor(iconView, &kWidgetDecorKey, iconView.layer, rect, radius, nil, nil);
 }
 
 // Re-applies after a settings change: walks the view tree of every window.
 static void Refresh(UIView *v) {
     for (UIView *s in v.subviews) Refresh(s);
-    if (IsMaterial(v) || [NSStringFromClass(v.class) containsString:@"DockView"]) [v setNeedsLayout];
+    NSString *n = NSStringFromClass(v.class);
+    if (IsMaterial(v) || [n containsString:@"DockView"] || [n isEqualToString:@"SBIconView"]) [v setNeedsLayout];
 }
 
 static void RefreshAll(void) {
@@ -258,6 +347,8 @@ static void RefreshAll(void) {
 @interface SBWallpaperEffectView : UIView
 @end
 @interface SBDockView : UIView
+@end
+@interface SBIconView : UIView
 @end
 
 %group SBMaterials
@@ -285,7 +376,9 @@ static void RefreshAll(void) {
 - (void)setWeighting:(double)weighting {
     if (gEnabled && gGlass < 0.5f) {
         NSNumber *a = objc_getAssociatedObject(self, &kAreaKey);
-        if (!a || gAreaOn[a.intValue]) weighting *= 0.35 + 0.65 * (gGlass / 0.5);
+        int area = a ? a.intValue : (self.window ? AreaForView(self) : LGAreaUnknown);
+        // Not the dock: thinning its stacked materials shows them as separate shapes.
+        if (area != LGAreaDock && (area == LGAreaUnknown || gAreaOn[area])) weighting *= 0.35 + 0.65 * (gGlass / 0.5);
     }
     %orig(weighting);
 }
@@ -327,6 +420,19 @@ static void RefreshAll(void) {
 - (void)traitCollectionDidChange:(UITraitCollection *)previous {
     %orig;
     [self setNeedsLayout];
+}
+
+%end
+
+%end
+
+%group Widgets
+
+%hook SBIconView
+
+- (void)layoutSubviews {
+    %orig;
+    DecorateWidget(self);
 }
 
 %end
@@ -448,6 +554,24 @@ static void HookIcons(void) {
         if (!gIsSpringBoard && !isApp) return;
 
         LoadPrefs();
+
+        // Respring on request from the settings page: Settings itself may not
+        // restart SpringBoard, but SpringBoard can restart itself.
+        if (gIsSpringBoard) {
+            int respringToken;
+            notify_register_dispatch("com.lucent.respring", &respringToken, dispatch_get_main_queue(), ^(int t) {
+                UIApplication *app = UIApplication.sharedApplication;
+                SEL relaunch = NSSelectorFromString(@"_relaunchSpringBoardNow");
+                if ([app respondsToSelector:relaunch]) { ((void (*)(id, SEL))objc_msgSend)(app, relaunch); return; }
+                Class actionClass = NSClassFromString(@"SBSRelaunchAction"), serviceClass = NSClassFromString(@"FBSSystemService");
+                id action = actionClass ? ((id (*)(Class, SEL, NSString *, NSUInteger, NSURL *))objc_msgSend)(
+                    actionClass, NSSelectorFromString(@"actionWithReason:options:targetURL:"), @"RestartRenderServer", 4, nil) : nil;
+                id service = serviceClass ? ((id (*)(Class, SEL))objc_msgSend)(serviceClass, NSSelectorFromString(@"sharedService")) : nil;
+                if (action && service)
+                    ((void (*)(id, SEL, NSSet *, id))objc_msgSend)(service, NSSelectorFromString(@"sendActions:withResult:"), [NSSet setWithObject:action], nil);
+            });
+        }
+
         if (!gEnabled) return;   // nothing is hooked; switching on needs a respring / app relaunch
 
         if (!gIsSpringBoard && !gAreaOn[LGAreaApp]) return;   // apps: only for glass menus
@@ -455,6 +579,7 @@ static void HookIcons(void) {
             if (objc_getClass("MTMaterialView")) %init(SBMaterials);
             if (objc_getClass("SBWallpaperEffectView")) %init(SBWallpaperEffect);
             if (objc_getClass("SBDockView")) %init(Dock);
+            if (objc_getClass("SBIconView")) %init(Widgets);
             HookIcons();
         }
         %init(Effects);

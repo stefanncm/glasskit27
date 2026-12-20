@@ -1,7 +1,5 @@
 #import <Preferences/PSListController.h>
 #import <Preferences/PSSpecifier.h>
-#import <objc/message.h>
-#import <dlfcn.h>
 #import <notify.h>
 
 @interface LCRootListController : PSListController
@@ -19,21 +17,18 @@
     notify_post("com.lucent.prefs/changed");
 }
 
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    // Respring button at the top right, next to the title.
+    self.navigationItem.rightBarButtonItem =
+        [[UIBarButtonItem alloc] initWithTitle:@"Respring" style:UIBarButtonItemStylePlain target:self action:@selector(respring)];
+}
+
 // Icon styles are applied when SpringBoard draws icons, so they need a respring.
+// Settings may not restart SpringBoard itself: Lucent in SpringBoard does it.
 - (void)respring {
     notify_post("com.lucent.prefs/changed");
-    if (!NSClassFromString(@"SBSRelaunchAction"))
-        dlopen("/System/Library/PrivateFrameworks/SpringBoardServices.framework/SpringBoardServices", RTLD_NOW);
-    if (!NSClassFromString(@"FBSSystemService"))
-        dlopen("/System/Library/PrivateFrameworks/FrontBoardServices.framework/FrontBoardServices", RTLD_NOW);
-    Class actionClass = NSClassFromString(@"SBSRelaunchAction"), serviceClass = NSClassFromString(@"FBSSystemService");
-    if (!actionClass || !serviceClass) return;
-    // options 4 = fade to black, like most tweaks' respring buttons
-    id action = ((id (*)(Class, SEL, NSString *, NSUInteger, NSURL *))objc_msgSend)(
-        actionClass, NSSelectorFromString(@"actionWithReason:options:targetURL:"), @"RestartRenderServer", 4, nil);
-    id service = ((id (*)(Class, SEL))objc_msgSend)(serviceClass, NSSelectorFromString(@"sharedService"));
-    if (action && service)
-        ((void (*)(id, SEL, NSSet *, id))objc_msgSend)(service, NSSelectorFromString(@"sendActions:withResult:"), [NSSet setWithObject:action], nil);
+    notify_post("com.lucent.respring");
 }
 
 @end

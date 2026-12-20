@@ -17,7 +17,8 @@ left), a soft sheen at the top and an adjustable tint:
 - Folders
 - Control Center modules
 - Notifications and banners (Lock Screen, Notification Center)
-- Widgets
+- Widgets (Home Screen and Today view), with a **Widget Transparency** slider that makes
+  them see-through over a blur, like clear widgets on iOS 26/27
 - Menus and quick actions (long-press on an icon)
 - Other panels
 - Optional: rounded menus, alerts and pop-ups **inside apps**
@@ -47,8 +48,8 @@ turned into a light silhouette (Clear, Tinted).
 
 ## Settings
 
-Settings → **Lucent**. Glass changes show right away. Icon changes need a **respring**
-(button at the bottom). Changes to "Apps" apply when you reopen an app.
+Settings → **Lucent**. Glass changes show right away. Icon changes need a **respring**:
+tap **Respring** at the top right. Changes to "Apps" apply when you reopen an app.
 
 ## Install
 
