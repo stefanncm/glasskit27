@@ -380,10 +380,33 @@ static void RoundSliders(UIView *v, int depth) {
     }
 }
 
+// Small tiles sit in Control Center's module grid; expanded modules are shown
+// on their own, outside it.
+static BOOL InCCGrid(UIView *v) {
+    for (UIView *s = v.superview; s; s = s.superview)
+        if ([NSStringFromClass(s.class) isEqualToString:@"CCUIModuleCollectionView"]) return YES;
+    return NO;
+}
+
+static UIView *FindSameSizeSlider(UIView *v, CGSize full, int depth) {
+    for (UIView *s in v.subviews) {
+        NSString *n = NSStringFromClass(s.class);
+        if ([n hasSuffix:@"SliderView"] && ![n hasPrefix:@"_"] && SameSize(s.bounds.size, full)) return s;
+        if (depth > 0) { UIView *f = FindSameSizeSlider(s, full, depth - 1); if (f) return f; }
+    }
+    return nil;
+}
+
 static void RoundCCModule(UIView *container) {
     if (!gEnabled || !gRoundCC || !container.window) return;
     CGSize full = container.bounds.size;
-    CGFloat r = RoundCCRadius(full);
+    BOOL expanded = !InCCGrid(container);
+    // Expanded modules keep iOS's own shapes (their menus and calculator rows run
+    // to the edges), except sliders: an expanded slider and its background are a
+    // capsule together.
+    BOOL sliderTile = FindSameSizeSlider(container, full, 4) != nil;
+    if (expanded && !sliderTile) { RoundSliders(container, 6); SquareSliderFillClips(container, full.height, 10); return; }
+    CGFloat r = sliderTile ? MIN(full.width, full.height) / 2 : RoundCCRadius(full);
     if (r <= 0) return;
     if (fabs(container.layer.cornerRadius - r) > 0.5) SetContinuousRadius(container, r);
     RoundFullSize(container, full, r, 10);
@@ -843,6 +866,25 @@ static void DebugScan(void) {
             }
         }
         if (gDebugSliders < 8) {
+            // Small tiles whose full-size layers don't match the tile's outline
+            // (for example the Screen Recording button's "on" background).
+            NSMutableArray *tiles = [NSMutableArray array];
+            if (gCCContainerClass) CollectViews(w, ^BOOL(UIView *x) { return [x isKindOfClass:gCCContainerClass]; }, tiles);
+            for (UIView *t in tiles) {
+                CGSize full = t.bounds.size;
+                if (MIN(full.width, full.height) > 80) continue;
+                __block BOOL mismatch = NO;
+                CGFloat tr = t.layer.cornerRadius;
+                NSMutableArray *all = [NSMutableArray array];
+                CollectViews(t, ^BOOL(UIView *x) { return x != t && SameSize(x.bounds.size, full); }, all);
+                for (UIView *x in all) if (fabs(x.layer.cornerRadius - tr) > 1 && (x.backgroundColor || x.layer.mask || IsMaterial(x))) mismatch = YES;
+                if (!mismatch) continue;
+                CGRect f = [t convertRect:t.bounds toView:nil];
+                NSString *keyStr = [NSString stringWithFormat:@"tile %@", NSStringFromCGRect(f)];
+                if ([gDebugSeen containsObject:keyStr] || gDebugSliders >= 8) continue;
+                [gDebugSeen addObject:keyStr];
+                WriteDebug([NSString stringWithFormat:@"control center tile %d: %@", ++gDebugSliders, keyStr], t, t);
+            }
             // The music player in Control Center (small and expanded).
             NSMutableArray *players = [NSMutableArray array];
             CollectViews(w, ^BOOL(UIView *x) { NSString *n = NSStringFromClass(x.class);
