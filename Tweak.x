@@ -349,6 +349,19 @@ static void SetContinuousRadius(UIView *v, CGFloat r) {
     if (@available(iOS 13.0, *)) v.layer.cornerCurve = kCACornerCurveContinuous;
 }
 
+// Whether a view's rounding differs from r. Checks the layer and UIKit's own
+// continuous corner radius: they can differ, and some views (Control Center
+// buttons) pass the latter on to their "on" background (the Screen Recording
+// button: layer 36, continuous radius 20, white background 20).
+static BOOL RadiusDiffers(UIView *v, CGFloat r) {
+    if (fabs(v.layer.cornerRadius - r) > 0.5) return YES;
+    if ([v respondsToSelector:@selector(_continuousCornerRadius)]) {
+        CGFloat c = ((CGFloat (*)(id, SEL))objc_msgSend)(v, @selector(_continuousCornerRadius));
+        if (c > 0 && fabs(c - r) > 0.5) return YES;
+    }
+    return NO;
+}
+
 static void RoundFullSize(UIView *v, CGSize full, CGFloat r, int depth) {
     // In small modules every full-size layer is rounded, also ones without a
     // radius yet (the Screen Recording button's "on" background); in big ones
@@ -356,7 +369,7 @@ static void RoundFullSize(UIView *v, CGSize full, CGFloat r, int depth) {
     BOOL small = MIN(full.width, full.height) <= 80;
     for (UIView *s in v.subviews) {
         // The volume slider keeps a hidden twin at an offset: same size counts.
-        if (SameSize(s.bounds.size, full) && (small || s.layer.cornerRadius > 0) && fabs(s.layer.cornerRadius - r) > 0.5)
+        if (SameSize(s.bounds.size, full) && (small || s.layer.cornerRadius > 0) && RadiusDiffers(s, r))
             SetContinuousRadius(s, r);
         if (depth > 0) RoundFullSize(s, full, r, depth - 1);
     }
@@ -408,7 +421,7 @@ static void RoundCCModule(UIView *container) {
     if (expanded && !sliderTile) { RoundSliders(container, 6); SquareSliderFillClips(container, full.height, 10); return; }
     CGFloat r = sliderTile ? MIN(full.width, full.height) / 2 : RoundCCRadius(full);
     if (r <= 0) return;
-    if (fabs(container.layer.cornerRadius - r) > 0.5) SetContinuousRadius(container, r);
+    if (RadiusDiffers(container, r)) SetContinuousRadius(container, r);
     RoundFullSize(container, full, r, 10);
     RoundSliders(container, 6);
     SquareSliderFillClips(container, full.height, 10);
