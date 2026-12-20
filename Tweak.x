@@ -456,10 +456,35 @@ static CGFloat DesiredCCRadius(UIView *container, CGFloat stock) {
     return stock;
 }
 
+// If v is a Control Center slider or one of its inner layers, the capsule radius
+// for it (half the slider's short side), else -1. The fill-clipping view is a
+// plain UIView that iOS never rounds, so it is not affected.
+static CGFloat SliderCapsuleRadius(UIView *v) {
+    if (!gEnabled || !gRoundCC || !gCCContainerClass) return -1;
+    UIView *slider = nil;
+    int i = 0;
+    for (UIView *s = v; s && i < 8; s = s.superview, i++) {
+        if ([s isKindOfClass:gCCContainerClass]) break;
+        NSString *n = NSStringFromClass(s.class);
+        if ([n hasSuffix:@"SliderView"] && ![n hasPrefix:@"_"]) { slider = s; break; }
+    }
+    if (!slider || !CCContainerOf(slider)) return -1;
+    CGSize sz = slider.bounds.size;
+    CGFloat mn = MIN(sz.width, sz.height);
+    return mn > 0 ? mn / 2 : -1;
+}
+
 static void RoundCCModule(UIView *container) {
     if (!gEnabled || !gRoundCC || !container.window) return;
     CGSize full = container.bounds.size;
     CGFloat stock = container.layer.cornerRadius;
+    if (ShapeIsAnimating(container.layer)) {   // look again once the expand/collapse has settled
+        __weak UIView *weakContainer = container;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            UIView *c = weakContainer;
+            if (c) RoundCCModule(c);
+        });
+    }
     CGFloat r = DesiredCCRadius(container, -1);
     // Expanded modules (other than sliders) keep iOS's own shapes: their menus
     // and calculator rows run to the edges. Their sliders are still capsules.
@@ -1010,6 +1035,10 @@ static void DebugScan(void) {
 @end
 @interface CCUIButtonModuleView : UIView
 @end
+@interface CCUIContinuousSliderView : UIView
+@end
+@interface CCUISteppedSliderView : UIView
+@end
 @interface _UIContextMenuListView : UIView
 @end
 @interface _UIEditMenuListView : UIView
@@ -1107,6 +1136,25 @@ static void DebugScan(void) {
 %hook CCUIButtonModuleView
 - (void)layoutSubviews { %orig; UIView *c = CCContainerOf(self); if (c) RoundCCModule(c); }
 - (void)setSelected:(BOOL)selected { %orig; UIView *c = CCContainerOf(self); if (c) RoundCCModule(c); }
+%end
+%end
+
+%group CCSliderRadius
+// Control Center sets the corners of a slider's inner layers directly (also
+// after an expand animation, without a layout pass), which left expanded
+// brightness and flashlight sliders with iOS's smaller corners inside the
+// capsule. Give these setters the capsule value.
+%hook CCUIContinuousSliderView
+- (void)_setContinuousCornerRadius:(CGFloat)r { CGFloat c = SliderCapsuleRadius(self); %orig(c > 0 ? c : r); }
+%end
+%hook CCUISteppedSliderView
+- (void)_setContinuousCornerRadius:(CGFloat)r { CGFloat c = SliderCapsuleRadius(self); %orig(c > 0 ? c : r); }
+%end
+%hook _CCUIBaseSliderContentView
+- (void)_setContinuousCornerRadius:(CGFloat)r { CGFloat c = SliderCapsuleRadius(self); %orig(c > 0 ? c : r); }
+%end
+%hook MTMaterialView
+- (void)_setContinuousCornerRadius:(CGFloat)r { CGFloat c = SliderCapsuleRadius(self); %orig(c > 0 ? c : r); }
 %end
 %end
 
@@ -1359,6 +1407,10 @@ static void HookIcons(void) {
             gCCContainerClass = objc_getClass("CCUIContentModuleContentContainerView");
             if (gCCContainerClass) %init(ControlCenter);
             if (gCCContainerClass && class_getInstanceMethod(gCCContainerClass, NSSelectorFromString(@"_setContinuousCornerRadius:"))) %init(CCRadius);
+            if (gCCContainerClass && objc_getClass("CCUIContinuousSliderView") && objc_getClass("CCUISteppedSliderView") &&
+                objc_getClass("_CCUIBaseSliderContentView") && objc_getClass("MTMaterialView") &&
+                class_getInstanceMethod(objc_getClass("MTMaterialView"), NSSelectorFromString(@"_setContinuousCornerRadius:")))
+                %init(CCSliderRadius);
             if (objc_getClass("_CCUIBaseSliderContentView")) %init(CCSliders);
             if (objc_getClass("CCUIButtonModuleView") && class_getInstanceMethod(objc_getClass("CCUIButtonModuleView"), @selector(setSelected:))) %init(CCButtons);
             HookIcons();
