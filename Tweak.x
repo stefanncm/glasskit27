@@ -273,6 +273,17 @@ static UIView *WidgetContent(UIView *iconView, CGRect rect, UIView *skip, CGFloa
     return found;
 }
 
+static char kWidgetRetryKey;
+static void RetryWidgetLater(UIView *iconView) {
+    int tries = [objc_getAssociatedObject(iconView, &kWidgetRetryKey) intValue];
+    if (tries >= 8) return;
+    objc_setAssociatedObject(iconView, &kWidgetRetryKey, @(tries + 1), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __weak UIView *weakView = iconView;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * (tries + 1) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [weakView setNeedsLayout];
+    });
+}
+
 static void DecorateWidget(UIView *iconView) {
     id icon = [iconView respondsToSelector:@selector(icon)] ? [iconView performSelector:@selector(icon)] : nil;
     BOOL isWidget = icon && [NSStringFromClass([icon class]) containsString:@"Widget"];
@@ -280,7 +291,8 @@ static void DecorateWidget(UIView *iconView) {
     UIView *content = objc_getAssociatedObject(iconView, &kWidgetContentKey);
     NSNumber *setAlpha = objc_getAssociatedObject(iconView, &kWidgetAlphaKey);
 
-    if (!isWidget || !iconView.window || !gEnabled || !gAreaOn[LGAreaWidget]) {
+    if (isWidget && !iconView.window) return;   // decorated when it reaches the screen (didMoveToWindow)
+    if (!isWidget || !gEnabled || !gAreaOn[LGAreaWidget]) {
         CALayer *d = objc_getAssociatedObject(iconView, &kWidgetDecorKey);
         [d removeFromSuperlayer]; objc_setAssociatedObject(iconView, &kWidgetDecorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [blur removeFromSuperview]; objc_setAssociatedObject(iconView, &kWidgetBlurKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -292,9 +304,15 @@ static void DecorateWidget(UIView *iconView) {
     CGRect rect = iconView.bounds;
     if ([iconView respondsToSelector:@selector(iconImageFrame)])
         rect = ((CGRect (*)(id, SEL))objc_msgSend)(iconView, @selector(iconImageFrame));
-    if (rect.size.width < 40 || rect.size.height < 40) return;
     CGFloat radius;
-    content = WidgetContent(iconView, rect, blur, &radius);
+    content = rect.size.width >= 40 && rect.size.height >= 40 ? WidgetContent(iconView, rect, blur, &radius) : nil;
+    if (!content) {
+        // Widgets are often laid out before they are sized or their content has
+        // loaded, and may not be laid out again for a while: look again shortly.
+        RetryWidgetLater(iconView);
+        if (rect.size.width < 40 || rect.size.height < 40) return;
+        radius = MIN(22, MIN(rect.size.width, rect.size.height) / 2);
+    }
     objc_setAssociatedObject(iconView, &kWidgetContentKey, content, OBJC_ASSOCIATION_ASSIGN);
 
     // Transparency: the widget is drawn see-through over a blur, like the
@@ -433,6 +451,14 @@ static void RefreshAll(void) {
 - (void)layoutSubviews {
     %orig;
     DecorateWidget(self);
+}
+
+- (void)didMoveToWindow {
+    %orig;
+    if (self.window) {
+        objc_setAssociatedObject(self, &kWidgetRetryKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [self setNeedsLayout];
+    }
 }
 
 %end

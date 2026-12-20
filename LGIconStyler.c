@@ -196,16 +196,53 @@ void lg_style_icon(uint8_t *px, int w, int h, size_t stride, const lg_params *p)
     float bgLum = lum(bg), bgSat = sat(bg);
     if (spread > 0.25f) spread = 0.25f;
 
-    // Foreground weight from colour distance to the background at that height.
-    float t0 = 0.10f + spread, t1 = 0.30f + spread, fsum = 0, asum = 0, glyphMaxLum = 0;
+    // Foreground weight: how much of each pixel is symbol. Solid symbol pixels
+    // are 1. A soft edge pixel is a blend of background and symbol colour, so
+    // its weight is its distance from the background divided by that of the
+    // solid symbol colour next to it. Only neighbours in the same colour
+    // direction count, so where two symbol colours meet (Gmail's M) neither
+    // becomes see-through. This keeps edges smooth instead of jagged.
+    float t0 = 0.10f + spread, t1 = 0.30f + spread, nz = 0.05f + spread * 0.5f;
+    float fsum = 0, asum = 0, glyphMaxLum = 0;
+    float *D = malloc(sizeof(float) * (size_t)N), *V = malloc(sizeof(float) * 3 * (size_t)N);
+    if (!D || !V) { free(D); free(V); free(R); free(G); free(B); free(A); free(F); return; }
     for (int y = 0; y < h; y++) {
         rgb e = mixc(bgTop, bgBottom, smooth(0.08f, 0.92f, (y + 0.5f) / h));
         for (int x = 0; x < w; x++) {
             int i = y * w + x;
-            F[i] = smooth(t0, t1, dist(e, R[i], G[i], B[i]));
-            if (A[i] > 0.5f) { fsum += F[i]; asum += 1; }
-            if (F[i] > 0.5f) { float l = lum((rgb){ R[i], G[i], B[i] }); if (l > glyphMaxLum) glyphMaxLum = l; }
+            V[3 * i] = R[i] - e.r; V[3 * i + 1] = G[i] - e.g; V[3 * i + 2] = B[i] - e.b;
+            D[i] = sqrtf(V[3 * i] * V[3 * i] + V[3 * i + 1] * V[3 * i + 1] + V[3 * i + 2] * V[3 * i + 2]);
         }
+    }
+    int nb = w >= 120 ? 3 : 2;   // neighbourhood radius
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
+            int i = y * w + x;
+            float d = D[i];
+            if (d <= nz) { F[i] = 0; continue; }
+            float dm = d, dmin = d;
+            for (int yy = y - nb; yy <= y + nb; yy++) {
+                if (yy < 0 || yy >= h) continue;
+                for (int xx = x - nb; xx <= x + nb; xx++) {
+                    if (xx < 0 || xx >= w) continue;
+                    int j = yy * w + xx;
+                    if (A[j] > 0.5f && D[j] < dmin) dmin = D[j];
+                    if (D[j] <= dm || A[j] < 0.5f) continue;
+                    float dot = V[3 * i] * V[3 * j] + V[3 * i + 1] * V[3 * j + 1] + V[3 * i + 2] * V[3 * j + 2];
+                    if (dot > 0.92f * d * D[j]) dm = D[j];   // same colour direction
+                }
+            }
+            // An edge is where symbol meets background: background must be
+            // right next to it. Inside a symbol, where two of its parts meet
+            // (a compass face and its ticks), keep the plain weight.
+            int edge = dm > t1 && dmin < nz + 0.04f;
+            F[i] = edge ? clampf((d - nz) / (dm - nz), 0, 1) : smooth(t0, t1, d);
+        }
+    }
+    free(D); free(V);
+    for (int i = 0; i < N; i++) {
+        if (A[i] > 0.5f) { fsum += F[i]; asum += 1; }
+        if (F[i] > 0.5f) { float l = lum((rgb){ R[i], G[i], B[i] }); if (l > glyphMaxLum) glyphMaxLum = l; }
     }
     // Busy = no clear background: photos, game art, scenes. Either the edges
     // vary a lot, or most of the icon differs from a background that is itself
