@@ -1,14 +1,30 @@
 Package: com.lucent.glass
-Version: 1.0.2
+Version: 1.0.10
+Architecture: iphoneos-arm64
+Maintainer: Lucent
+Installed-Size: 432
+Depends: mobilesubstrate (>= 0.9.5000), preferenceloader, firmware (>= 15.0)
+Filename: debs/Lucent_1.0.10_rootless_iphoneos-arm64.deb
+Size: 39656
+MD5sum: 3f651e6898b79f95c4ef86cd282c4b89
+SHA1: 1ae48468f071c22299fdfd8ec44c3fb9cefea4fb
+SHA256: aff910bc5163bcfc3938043f08cbb9316499a0eea74f01ec7384eb40740d1aa4
+Section: Themes
+Description: A Liquid Glass look for iOS 15 - 17.3.1: glass dock, folders, Control Center, notifications and menus with an iOS 27-style Liquid Glass slider, and every app icon restyled as Default, Dark, Clear or Tinted.
+Author: Lucent
+Name: Lucent
+
+Package: com.lucent.glass
+Version: 1.0.10
 Architecture: iphoneos-arm64e
 Maintainer: Lucent
-Installed-Size: 400
+Installed-Size: 432
 Depends: mobilesubstrate (>= 0.9.5000), preferenceloader, firmware (>= 15.0)
-Filename: debs/Lucent_1.0.2_roothide_iphoneos-arm64e.deb
-Size: 31962
-MD5sum: 0a7307c6893526ce7417d2039b0ddd9d
-SHA1: e2a062b8cebc66c6d7125554fa0cb8e8a826716e
-SHA256: 7fc6c395f19ff163d9733715133a07a8570a6d26e0ab686ebaf9253137e4afe2
+Filename: debs/Lucent_1.0.10_roothide_iphoneos-arm64e.deb
+Size: 39534
+MD5sum: bf869fa4cb93edc051b4df7db5f4914d
+SHA1: ae35e3f69e1e3da92e90976f79ed7f0b04e78423
+SHA256: a38d2a028b2dd3f353f37813ca255df003f1fc03188b3f28a53cc4116a217814
 Section: Themes
 Description: A Liquid Glass look for iOS 15 - 17.3.1: glass dock, folders, Control Center, notifications and menus with an iOS 27-style Liquid Glass slider, and every app icon restyled as Default, Dark, Clear or Tinted.
 Author: Lucent
@@ -121,22 +137,6 @@ Size: 37900
 MD5sum: c5aecc4662f64273fceeaa6f30d7a9ea
 SHA1: 9209a620508f2e8ce13c6c7a972826c93251bb61
 SHA256: 8e3be0e611fbd2705775ddd9c5427f149f350390a12302c6adb46cb34be3fb97
-Section: Themes
-Description: A Liquid Glass look for iOS 15 - 17.3.1: glass dock, folders, Control Center, notifications and menus with an iOS 27-style Liquid Glass slider, and every app icon restyled as Default, Dark, Clear or Tinted.
-Author: Lucent
-Name: Lucent
-
-Package: com.lucent.glass
-Version: 1.0.9
-Architecture: iphoneos-arm64
-Maintainer: Lucent
-Installed-Size: 436
-Depends: mobilesubstrate (>= 0.9.5000), preferenceloader, firmware (>= 15.0)
-Filename: debs/Lucent_1.0.9_rootless_iphoneos-arm64.deb
-Size: 39826
-MD5sum: 5ea148c8829243625d3461a27c3a43bf
-SHA1: cfe640d4a4bd53adebc55311ce4f1475616055bc
-SHA256: c8c6cca1ebb57e53cbff696419ae82a71efab98877f860239bfc3862dbc8c14c
 Section: Themes
 Description: A Liquid Glass look for iOS 15 - 17.3.1: glass dock, folders, Control Center, notifications and menus with an iOS 27-style Liquid Glass slider, and every app icon restyled as Default, Dark, Clear or Tinted.
 Author: Lucent
