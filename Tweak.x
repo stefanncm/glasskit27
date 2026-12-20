@@ -144,6 +144,18 @@ static void RemoveDecor(UIView *v) {
 // Draws (or updates) one glass shape: `frame` in `host`'s coordinates, rounded by
 // `radius`, inserted below `below` or above `above` (else on top). The layers are
 // kept on `owner` under `key`.
+// Whether a layer (or one of its parents) is being animated in size, position
+// or shape right now, e.g. while a Control Center module expands. The glass
+// edge is only drawn on settled shapes: on the in-between shapes of such an
+// animation it showed as ghost outlines. It comes back once the shape settles.
+static BOOL ShapeIsAnimating(CALayer *l) {
+    for (int i = 0; l && i < 6; i++, l = l.superlayer)
+        for (NSString *k in l.animationKeys)
+            if ([k hasPrefix:@"bounds"] || [k hasPrefix:@"position"] || [k hasPrefix:@"cornerRadius"] ||
+                [k hasPrefix:@"transform"] || [k hasPrefix:@"frame"]) return YES;
+    return NO;
+}
+
 static void ApplyDecor(UIView *owner, const void *key, CALayer *host, CGRect frame, CGFloat radius,
                        CALayer *below, CALayer *above, BOOL overContent) {
     CALayer *decor = objc_getAssociatedObject(owner, key);
@@ -176,6 +188,22 @@ static void ApplyDecor(UIView *owner, const void *key, CALayer *host, CGRect fra
     } else {
         tint = decor.sublayers[0]; sheen = (CAGradientLayer *)decor.sublayers[1]; rimLayer = (CAGradientLayer *)decor.sublayers[2];
         rimMask = rimLayer.mask;
+    }
+
+    // Hidden while its shape is animating; looked at again shortly after.
+    BOOL animating = ShapeIsAnimating(host);
+    if (decor.hidden != animating) {
+        [CATransaction begin]; [CATransaction setDisableActions:YES];
+        decor.hidden = animating;
+        [CATransaction commit];
+    }
+    if (animating) {
+        __weak UIView *weakOwner = owner;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            UIView *o = weakOwner;
+            [o setNeedsLayout];
+            for (UIView *s in o.subviews) [s setNeedsLayout];
+        });
     }
 
     // Keep it at the right place in the layer order.
@@ -438,6 +466,17 @@ static void RoundCCModule(UIView *container) {
     if (r < 0) { (void)stock; RoundSliders(container, 6); SquareSliderFillClips(container, full.height, 10); return; }
     if (r <= 0) return;
     if (RadiusDiffers(container, r)) SetContinuousRadius(container, r);
+    // Small tiles clip their contents to the round shape: some buttons (Screen
+    // Recording) keep re-applying their own corners to their "on" background.
+    static char kClipKey;
+    BOOL compact = MAX(full.width, full.height) <= 170;
+    if (compact && !container.layer.masksToBounds) {
+        container.layer.masksToBounds = YES;
+        objc_setAssociatedObject(container, &kClipKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    } else if (!compact && objc_getAssociatedObject(container, &kClipKey)) {
+        container.layer.masksToBounds = NO;
+        objc_setAssociatedObject(container, &kClipKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
     RoundFullSize(container, full, r, 10);
     RoundSliders(container, 6);
     SquareSliderFillClips(container, full.height, 10);
