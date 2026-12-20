@@ -268,8 +268,6 @@ static CAShapeLayer *ShapeMaskOf(UIView *v) {
     return nil;
 }
 
-static BOOL InCCContainer(UIView *v);   // Control Center section below
-
 // Glass on a material view itself. `below`: insert under this layer (content).
 static void UpdateDecor(UIView *v, CALayer *below) {
     if (!v.window) return;
@@ -442,12 +440,6 @@ static void DecorateDock(UIView *dock) {
 // music module draws its own) gives every module exactly one glass edge.
 static char kCCDecorKey;
 static Class gCCContainerClass;
-
-static BOOL InCCContainer(UIView *v) {
-    if (!gCCContainerClass) return NO;
-    for (UIView *s = v; s; s = s.superview) if ([s isKindOfClass:gCCContainerClass]) return YES;
-    return NO;
-}
 
 static void DecorateCCModule(UIView *container) {
     CGRect b = container.bounds;
