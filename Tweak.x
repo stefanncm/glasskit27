@@ -38,6 +38,8 @@ static BOOL  gIconGlass = YES;       // glass edge on icons
 static BOOL  gIconsOn = YES;
 static BOOL  gIsSpringBoard = NO;
 static BOOL  gDebug = NO;            // save menu / Control Center structure to a file
+static int   gDebugMenus = 0, gDebugSliders = 0;
+static NSMutableSet *gDebugSeen;
 
 static NSDictionary *TintColors(void) {
     return @{ @"blue": @[@0.25, @0.55, @1.0],  @"purple": @[@0.62, @0.42, @1.0], @"pink": @[@1.0, @0.38, @0.62],
@@ -66,7 +68,9 @@ static void LoadPrefs(void) {
     gIconStyle = (int)PFloat(p, @"iconStyle", LG_DEFAULT);
     if (gIconStyle < LG_DEFAULT || gIconStyle > LG_TINT_DARK) gIconStyle = LG_DEFAULT;
     gIconGlass = PBool(p, @"iconGlass", YES);
+    BOOL debugWasOn = gDebug;
     gDebug     = PBool(p, @"debug", NO);
+    if (gDebug && !debugWasOn) { gDebugMenus = 0; gDebugSliders = 0; [gDebugSeen removeAllObjects]; }
     NSArray *t = TintColors()[[p[@"tint"] isKindOfClass:NSString.class] ? p[@"tint"] : @"blue"] ?: TintColors()[@"blue"];
     for (int i = 0; i < 3; i++) gTint[i] = [t[i] floatValue];
 }
@@ -277,7 +281,9 @@ static void UpdateDecor(UIView *v, CALayer *below) {
     // decorating each of them draws overlapping shapes. The dock gets exactly
     // one glass shape from the SBDockView hook instead.
     if (area == LGAreaDock) { RemoveDecor(v); return; }
-    if (area == LGAreaCC && InCCContainer(v)) { RemoveDecor(v); return; }
+    // Control Center: glass only on the module tiles (DecorateCCModule). The
+    // general search drew stray outlines around expanded modules.
+    if (area == LGAreaCC) { RemoveDecor(v); return; }
 
     CGRect b = v.bounds;
     CGSize screen = UIScreen.mainScreen.bounds.size;
@@ -640,12 +646,32 @@ static void DumpTree(UIView *v, int depth, int maxDepth, NSMutableString *out) {
     for (UIView *s in v.subviews) DumpTree(s, depth + 1, maxDepth, out);
 }
 
+static void DumpLayers(CALayer *l, int depth, int maxDepth, NSMutableString *out) {
+    NSMutableString *d = [NSMutableString stringWithFormat:@"%@%@%@ frame=%@ opacity=%.2f", [@"" stringByPaddingToLength:depth * 2 withString:@" " startingAtIndex:0],
+        NSStringFromClass(l.class), l.name.length ? [NSString stringWithFormat:@"(%@)", l.name] : @"", NSStringFromCGRect(l.frame), l.opacity];
+    if (l.hidden) [d appendString:@" HIDDEN"];
+    if (l.masksToBounds) [d appendString:@" masksToBounds"];
+    if (l.cornerRadius > 0) [d appendFormat:@" radius=%.1f", l.cornerRadius];
+    if (!CGAffineTransformIsIdentity(l.affineTransform)) [d appendFormat:@" transform=%@", NSStringFromCGAffineTransform(l.affineTransform)];
+    if (l.mask) {
+        [d appendFormat:@" MASK=%@ maskFrame=%@ maskRadius=%.1f", NSStringFromClass(l.mask.class), NSStringFromCGRect(l.mask.frame), l.mask.cornerRadius];
+        if ([l.mask isKindOfClass:CAShapeLayer.class] && ((CAShapeLayer *)l.mask).path)
+            [d appendFormat:@" maskPath=%@", NSStringFromCGRect(CGPathGetBoundingBox(((CAShapeLayer *)l.mask).path))];
+    }
+    if (l.delegate && [(id)l.delegate isKindOfClass:UIView.class]) [d appendFormat:@" view=%@", NSStringFromClass([(id)l.delegate class])];
+    [out appendFormat:@"%@\n", d];
+    if (depth >= maxDepth) return;
+    for (CALayer *sub in l.sublayers) DumpLayers(sub, depth + 1, maxDepth, out);
+}
+
 static void WriteDebug(NSString *title, UIView *root, UIView *focus) {
     NSMutableString *out = [NSMutableString stringWithFormat:@"\n===== %@ (%@, iOS %@) =====\n", title, [NSDate date], UIDevice.currentDevice.systemVersion];
     [out appendString:@"-- ancestors of the focus view, innermost first --\n"];
     for (UIView *a = focus; a; a = a.superview) [out appendFormat:@"%@\n", DescribeView(a)];
     [out appendString:@"-- tree --\n"];
     DumpTree(root, 0, 16, out);
+    [out appendString:@"-- layers --\n"];
+    DumpLayers(root.layer, 0, 20, out);
     NSString *dir = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents"];
     [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
     NSString *path = [dir stringByAppendingPathComponent:@"Lucent-debug.txt"];
@@ -663,36 +689,48 @@ static UIView *FindView(UIView *v, BOOL (^match)(UIView *)) {
     return nil;
 }
 
+
+static void CollectViews(UIView *v, BOOL (^match)(UIView *), NSMutableArray *out) {
+    if (v.hidden || v.alpha < 0.01) return;
+    if (match(v)) [out addObject:v];
+    for (UIView *s in v.subviews) CollectViews(s, match, out);
+}
+
 static void DebugScan(void) {
-    static int menus = 0, sliders = 0;
-    static __weak UIView *lastMenu, *lastSlider;
-    if (!gDebug || (menus >= 3 && sliders >= 3)) return;
-    {
-        for (UIWindow *w in AllWindows()) {
-            if (w.hidden) continue;
-            if (menus < 3) {
-                UIView *m = FindView(w, ^BOOL(UIView *x) { return [NSStringFromClass(x.class) containsString:@"ContextMenu"]; });
-                if (m && m != lastMenu) {
-                    lastMenu = m;
-                    // Root: the outermost ancestor that is still part of the menu.
-                    UIView *root = m;
-                    for (UIView *a = m.superview; a && a != w; a = a.superview)
-                        if ([NSStringFromClass(a.class) containsString:@"ContextMenu"]) root = a;
-                    // Focus: the first visual effect view inside the menu, if any.
-                    UIView *focus = FindView(root, ^BOOL(UIView *x) { return [x isKindOfClass:UIVisualEffectView.class]; }) ?: m;
-                    WriteDebug([NSString stringWithFormat:@"long-press menu %d", ++menus], root, focus);
-                }
+    static __weak UIView *lastMenu;
+    if (!gDebugSeen) gDebugSeen = [NSMutableSet set];
+    if (gDebugMenus >= 3 && gDebugSliders >= 8) return;
+    for (UIWindow *w in AllWindows()) {
+        if (w.hidden) continue;
+        if (gDebugMenus < 3) {
+            UIView *m = FindView(w, ^BOOL(UIView *x) { return [NSStringFromClass(x.class) containsString:@"ContextMenu"]; });
+            if (m && m != lastMenu) {
+                lastMenu = m;
+                UIView *root = m;
+                for (UIView *a = m.superview; a && a != w; a = a.superview)
+                    if ([NSStringFromClass(a.class) containsString:@"ContextMenu"]) root = a;
+                UIView *focus = FindView(root, ^BOOL(UIView *x) { return [x isKindOfClass:UIVisualEffectView.class]; }) ?: m;
+                WriteDebug([NSString stringWithFormat:@"long-press menu %d", ++gDebugMenus], root, focus);
             }
-            if (sliders < 3) {
-                UIView *sl = FindView(w, ^BOOL(UIView *x) { NSString *n = NSStringFromClass(x.class);
-                    return [n hasPrefix:@"CCUI"] && [n containsString:@"Slider"]; });
-                if (sl && sl != lastSlider) {
-                    lastSlider = sl;
-                    UIView *root = sl;
-                    for (UIView *a = sl.superview; a && a != w; a = a.superview)
-                        if (gCCContainerClass && [a isKindOfClass:gCCContainerClass]) { root = a; break; }
-                    WriteDebug([NSString stringWithFormat:@"control center slider %d", ++sliders], root, sl);
-                }
+        }
+        if (gDebugSliders < 8) {
+            // Every Control Center slider, each once (brightness, volume, ...).
+            NSMutableArray *sliders = [NSMutableArray array];
+            CollectViews(w, ^BOOL(UIView *x) { NSString *n = NSStringFromClass(x.class);
+                return [n hasPrefix:@"CCUI"] && [n containsString:@"Slider"] && ![n hasPrefix:@"_"]; }, sliders);
+            for (UIView *sl in sliders) {
+                // Skip sliders nested in another slider found here.
+                BOOL nested = NO;
+                for (UIView *o in sliders) if (o != sl && [sl isDescendantOfView:o]) { nested = YES; break; }
+                if (nested) continue;
+                CGRect f = [sl convertRect:sl.bounds toView:nil];
+                NSString *keyStr = [NSString stringWithFormat:@"%@ %@", NSStringFromClass(sl.class), NSStringFromCGRect(f)];
+                if ([gDebugSeen containsObject:keyStr] || gDebugSliders >= 8) continue;
+                [gDebugSeen addObject:keyStr];
+                UIView *root = sl;
+                for (UIView *a = sl.superview; a && a != w; a = a.superview)
+                    if (gCCContainerClass && [a isKindOfClass:gCCContainerClass]) { root = a; break; }
+                WriteDebug([NSString stringWithFormat:@"control center slider %d: %@", ++gDebugSliders, keyStr], root, sl);
             }
         }
     }
