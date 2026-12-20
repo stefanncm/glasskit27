@@ -314,10 +314,14 @@ static UIView *TrackUnit(UIView *v, UIView *container) {
     }
     return container;
 }
+// A tile's frosted background: a material that fills its own parent view. That
+// covers slider tracks, module backgrounds and the expanded music player (a
+// 333x556 platter in an invisible 333x852 container). A slider's fill never
+// qualifies: it always sits in a smaller clipping view.
 static BOOL IsCCTrack(UIView *v, UIView *container) {
     if (!container || !v.superview) return NO;
-    CGSize c = TrackUnit(v, container).bounds.size;
-    return SameSize(v.bounds.size, c) && SameSize(v.superview.bounds.size, c);
+    CGSize sz = v.bounds.size;
+    return sz.width >= 40 && sz.height >= 40 && SameSize(sz, v.superview.bounds.size);
 }
 
 // iOS 26/27-style round Control Center modules: single buttons become circles,
@@ -328,8 +332,9 @@ static BOOL IsCCTrack(UIView *v, UIView *container) {
 static CGFloat RoundCCRadius(CGSize sz) {
     CGFloat mn = MIN(sz.width, sz.height), mx = MAX(sz.width, sz.height);
     if (mn <= 0) return 0;
-    if (mn <= 80 || mx / mn >= 1.8) return mn / 2;   // circle or capsule
-    return MIN(mn * 0.3, 56);                         // big tile
+    (void)mx;
+    if (mn <= 80) return mn / 2;          // single buttons: circle; small sliders, wide tiles: capsule
+    return MIN(mn * 0.3, 56);             // big tiles and expanded modules: rounded rectangle
 }
 
 // Set a view's corner radius the way UIKit / Materials do it, so frosted views
@@ -345,9 +350,13 @@ static void SetContinuousRadius(UIView *v, CGFloat r) {
 }
 
 static void RoundFullSize(UIView *v, CGSize full, CGFloat r, int depth) {
+    // In small modules every full-size layer is rounded, also ones without a
+    // radius yet (the Screen Recording button's "on" background); in big ones
+    // only those already rounded, so square content is never cut.
+    BOOL small = MIN(full.width, full.height) <= 80;
     for (UIView *s in v.subviews) {
         // The volume slider keeps a hidden twin at an offset: same size counts.
-        if (SameSize(s.bounds.size, full) && s.layer.cornerRadius > 0 && fabs(s.layer.cornerRadius - r) > 0.5)
+        if (SameSize(s.bounds.size, full) && (small || s.layer.cornerRadius > 0) && fabs(s.layer.cornerRadius - r) > 0.5)
             SetContinuousRadius(s, r);
         if (depth > 0) RoundFullSize(s, full, r, depth - 1);
     }
@@ -359,7 +368,7 @@ static void RoundSliders(UIView *v, int depth) {
         if ([n hasSuffix:@"SliderView"] && ![n hasPrefix:@"_"]) {
             // A slider is rounded by its own size (in the expanded volume view
             // it sits in a wider container).
-            CGFloat r = RoundCCRadius(s.bounds.size);
+            CGFloat r = MIN(s.bounds.size.width, s.bounds.size.height) / 2;   // sliders are capsules
             if (r > 0) {
                 if (fabs(s.layer.cornerRadius - r) > 0.5) SetContinuousRadius(s, r);
                 RoundFullSize(s, s.bounds.size, r, 8);
@@ -593,7 +602,8 @@ static void DecorateCCModule(UIView *container) {
     for (int level = 0; level < 6 && queue.count && !hasTrack; level++) {
         NSMutableArray *next = [NSMutableArray array];
         for (UIView *v in queue) {
-            if (mt && [v isKindOfClass:mt] && IsCCTrack(v, container)) { hasTrack = YES; break; }
+            if (mt && [v isKindOfClass:mt] && IsCCTrack(v, container) &&
+                v.bounds.size.width * v.bounds.size.height >= 0.4 * b.size.width * b.size.height) { hasTrack = YES; break; }
             [next addObjectsFromArray:v.subviews];
         }
         queue = next;
@@ -888,6 +898,8 @@ static void DebugScan(void) {
 @end
 @interface _CCUIBaseSliderContentView : UIView
 @end
+@interface CCUIButtonModuleView : UIView
+@end
 @interface _UIContextMenuListView : UIView
 @end
 @interface _UIEditMenuListView : UIView
@@ -978,6 +990,13 @@ static void DebugScan(void) {
     if (container) RoundCCModule(container);
     if (container && gEnabled && gAreaOn[LGAreaCC]) SquareSliderFillClips(self, container.bounds.size.height, 3);
 }
+%end
+%end
+
+%group CCButtons
+%hook CCUIButtonModuleView
+- (void)layoutSubviews { %orig; UIView *c = CCContainerOf(self); if (c) RoundCCModule(c); }
+- (void)setSelected:(BOOL)selected { %orig; UIView *c = CCContainerOf(self); if (c) RoundCCModule(c); }
 %end
 %end
 
@@ -1214,6 +1233,7 @@ static void HookIcons(void) {
             gCCContainerClass = objc_getClass("CCUIContentModuleContentContainerView");
             if (gCCContainerClass) %init(ControlCenter);
             if (objc_getClass("_CCUIBaseSliderContentView")) %init(CCSliders);
+            if (objc_getClass("CCUIButtonModuleView") && class_getInstanceMethod(objc_getClass("CCUIButtonModuleView"), @selector(setSelected:))) %init(CCButtons);
             HookIcons();
         }
         %init(Effects);
