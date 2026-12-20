@@ -7,7 +7,7 @@
 	<key>CFBundleIdentifier</key><string>com.lucent.prefs.bundle</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundlePackageType</key><string>BNDL</string>
-	<key>CFBundleShortVersionString</key><string>1.0.17</string>
+	<key>CFBundleShortVersionString</key><string>1.0.18</string>
 	<key>CFBundleVersion</key><string>1.0</string>
 	<key>NSPrincipalClass</key><string>LCRootListController</string>
 </dict>

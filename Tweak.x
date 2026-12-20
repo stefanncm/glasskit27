@@ -304,9 +304,19 @@ static void SquareSliderFillClips(UIView *root, CGFloat fullHeight, int depth) {
         if (depth > 0) SquareSliderFillClips(v, fullHeight, depth - 1);
     }
 }
+// The unit a track belongs to: its slider view if it is in one (in the expanded
+// volume view the slider is 140 pt wide inside a 333 pt container), else the
+// module container.
+static UIView *TrackUnit(UIView *v, UIView *container) {
+    for (UIView *s = v.superview; s && s != container; s = s.superview) {
+        NSString *n = NSStringFromClass(s.class);
+        if ([n hasSuffix:@"SliderView"] && ![n hasPrefix:@"_"]) return s;
+    }
+    return container;
+}
 static BOOL IsCCTrack(UIView *v, UIView *container) {
     if (!container || !v.superview) return NO;
-    CGSize c = container.bounds.size;
+    CGSize c = TrackUnit(v, container).bounds.size;
     return SameSize(v.bounds.size, c) && SameSize(v.superview.bounds.size, c);
 }
 
@@ -366,7 +376,7 @@ static void UpdateDecor(UIView *v, CALayer *below) {
         if (container) RoundCCModule(container);
         if (container && mt && [v isKindOfClass:mt] && IsCCTrack(v, container) && gEnabled && gAreaOn[LGAreaCC]) {
             CGFloat r = CornerRadiusFor(v);
-            if (r <= 0) r = CornerRadiusFor(container);
+            if (r <= 0) r = CornerRadiusFor(TrackUnit(v, container));
             ApplyDecor(v, &kDecorKey, v.layer, v.bounds, MIN(r, MIN(v.bounds.size.width, v.bounds.size.height) / 2), nil, nil, NO);
             // The tile no longer needs top-level glass (it may predate the track).
             CALayer *own = objc_getAssociatedObject(container, &kCCDecorKey);
@@ -797,6 +807,24 @@ static void DebugScan(void) {
             }
         }
         if (gDebugSliders < 8) {
+            // The music player in Control Center (small and expanded).
+            NSMutableArray *players = [NSMutableArray array];
+            CollectViews(w, ^BOOL(UIView *x) { NSString *n = NSStringFromClass(x.class);
+                return [n hasPrefix:@"MRUNowPlaying"] && [n hasSuffix:@"View"]; }, players);
+            for (UIView *pv in players) {
+                BOOL nested = NO;
+                for (UIView *o in players) if (o != pv && [pv isDescendantOfView:o]) { nested = YES; break; }
+                if (nested) continue;
+                CGRect f = [pv convertRect:pv.bounds toView:nil];
+                NSString *keyStr = [NSString stringWithFormat:@"%@ %@", NSStringFromClass(pv.class), NSStringFromCGRect(f)];
+                if ([gDebugSeen containsObject:keyStr] || gDebugSliders >= 8) continue;
+                [gDebugSeen addObject:keyStr];
+                UIView *root = pv;
+                for (UIView *a = pv.superview; a && a != w; a = a.superview)
+                    if (gCCContainerClass && [a isKindOfClass:gCCContainerClass]) { root = a; break; }
+                if (root == pv) for (int i = 0; i < 3 && root.superview && root.superview != w; i++) root = root.superview;
+                WriteDebug([NSString stringWithFormat:@"control center music %d: %@", ++gDebugSliders, keyStr], root, pv);
+            }
             // Every Control Center slider, each once (brightness, volume, ...).
             NSMutableArray *sliders = [NSMutableArray array];
             CollectViews(w, ^BOOL(UIView *x) { NSString *n = NSStringFromClass(x.class);
