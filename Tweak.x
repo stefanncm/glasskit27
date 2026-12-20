@@ -527,7 +527,9 @@ static void DecorateWidget(UIView *iconView) {
     objc_setAssociatedObject(iconView, &kWidgetAlphaKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
     // Glass edge and sheen on top of the widget.
-    ApplyDecor(iconView, &kWidgetDecorKey, iconView.layer, rect, radius, nil, nil, NO);
+    // Drawn on top of the widget, so like menus: edge light and a faint sheen, no
+    // tint (More Tinted would otherwise cover and wash out the widget itself).
+    ApplyDecor(iconView, &kWidgetDecorKey, iconView.layer, rect, radius, nil, nil, YES);
 }
 
 // Re-applies after a settings change: walks the view tree of every window.
