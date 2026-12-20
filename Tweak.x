@@ -116,7 +116,7 @@ static void RemoveDecor(UIView *v) {
 static void ApplyDecor(UIView *owner, const void *key, CALayer *host, CGRect frame, CGFloat radius,
                        CALayer *below, CALayer *above) {
     CALayer *decor = objc_getAssociatedObject(owner, key);
-    CALayer *tint; CAGradientLayer *sheen, *rimLayer; CAShapeLayer *rimMask;
+    CALayer *tint, *rimMask; CAGradientLayer *sheen, *rimLayer;
     if (!decor) {
         decor = [CALayer layer];
         decor.name = @"LucentGlass";
@@ -124,9 +124,14 @@ static void ApplyDecor(UIView *owner, const void *key, CALayer *host, CGRect fra
         tint = [CALayer layer];
         sheen = [CAGradientLayer layer];
         rimLayer = [CAGradientLayer layer];
-        rimMask = [CAShapeLayer layer];
-        rimMask.fillColor = UIColor.clearColor.CGColor;
-        rimMask.strokeColor = UIColor.blackColor.CGColor;
+        // The edge line is the border of a mask layer, so its corners use exactly
+        // the same (continuous) rounding as the system view it sits on. A
+        // separately drawn path has differently shaped corners on very round
+        // shapes like the dock, and the real edge then pokes out behind it.
+        rimMask = [CALayer layer];
+        rimMask.backgroundColor = UIColor.clearColor.CGColor;
+        rimMask.borderColor = UIColor.blackColor.CGColor;
+        if (@available(iOS 13.0, *)) rimMask.cornerCurve = kCACornerCurveContinuous;
         rimLayer.mask = rimMask;
         rimLayer.startPoint = CGPointMake(0, 0); rimLayer.endPoint = CGPointMake(1, 1);
         sheen.startPoint = CGPointMake(0.5, 0); sheen.endPoint = CGPointMake(0.5, 0.55);
@@ -135,7 +140,7 @@ static void ApplyDecor(UIView *owner, const void *key, CALayer *host, CGRect fra
         objc_setAssociatedObject(owner, key, decor, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     } else {
         tint = decor.sublayers[0]; sheen = (CAGradientLayer *)decor.sublayers[1]; rimLayer = (CAGradientLayer *)decor.sublayers[2];
-        rimMask = (CAShapeLayer *)rimLayer.mask;
+        rimMask = rimLayer.mask;
     }
 
     // Keep it at the right place in the layer order.
@@ -169,8 +174,8 @@ static void ApplyDecor(UIView *owner, const void *key, CALayer *host, CGRect fra
                         (id)[UIColor colorWithWhite:1 alpha:0.45 * hi].CGColor];
     rimLayer.locations = @[@0, @0.42, @0.62, @1];
     CGFloat lw = 1.1;
-    rimMask.lineWidth = lw;
-    rimMask.path = [UIBezierPath bezierPathWithRoundedRect:CGRectInset(b, lw / 2, lw / 2) cornerRadius:MAX(radius - lw / 2, 0)].CGPath;
+    rimMask.borderWidth = lw;
+    rimMask.cornerRadius = radius;
     [CATransaction commit];
 }
 
