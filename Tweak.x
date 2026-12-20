@@ -279,7 +279,29 @@ static UIView *CCContainerOf(UIView *v) {
     for (UIView *s = v.superview; s; s = s.superview) if ([s isKindOfClass:gCCContainerClass]) return s;
     return nil;
 }
+static char kCCDecorKey;   // a tile's own (top-level) glass, for tiles without a track
 static BOOL SameSize(CGSize a, CGSize b) { return fabs(a.width - b.width) < 2 && fabs(a.height - b.height) < 2; }
+
+// A slider's fill is a full-size rounded material inside a clipping view whose
+// top edge is the fill level, so it must be square. The volume slider keeps a
+// hidden twin whose clipping view is rounded; when they swap (collapsing the
+// expanded view, switching outputs) the rounding can end up on the visible one
+// and the fill shows as a rounded blob (seen in a diagnostic file). Square any
+// fill-clipping view that is shorter than its slider.
+static void SquareSliderFillClips(UIView *root, CGFloat fullHeight, int depth) {
+    static Class mt;
+    if (!mt) mt = objc_getClass("MTMaterialView");
+    for (UIView *v in root.subviews) {
+        if (mt && v.clipsToBounds && v.layer.cornerRadius > 0 && v.bounds.size.height < fullHeight - 1) {
+            for (UIView *c in v.subviews)
+                if ([c isKindOfClass:mt] && c.frame.origin.y < -0.5 && c.bounds.size.height > v.bounds.size.height + 1) {
+                    v.layer.cornerRadius = 0;
+                    break;
+                }
+        }
+        if (depth > 0) SquareSliderFillClips(v, fullHeight, depth - 1);
+    }
+}
 static BOOL IsCCTrack(UIView *v, UIView *container) {
     if (!container || !v.superview) return NO;
     CGSize c = container.bounds.size;
@@ -307,7 +329,11 @@ static void UpdateDecor(UIView *v, CALayer *below) {
             CGFloat r = CornerRadiusFor(v);
             if (r <= 0) r = CornerRadiusFor(container);
             ApplyDecor(v, &kDecorKey, v.layer, v.bounds, MIN(r, MIN(v.bounds.size.width, v.bounds.size.height) / 2), nil, nil, NO);
+            // The tile no longer needs top-level glass (it may predate the track).
+            CALayer *own = objc_getAssociatedObject(container, &kCCDecorKey);
+            if (own) { [own removeFromSuperlayer]; objc_setAssociatedObject(container, &kCCDecorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
         } else RemoveDecor(v);
+        if (container && gEnabled && gAreaOn[LGAreaCC]) SquareSliderFillClips(container, container.bounds.size.height, 8);
         return;
     }
 
@@ -466,7 +492,6 @@ static void DecorateDock(UIView *dock) {
 // Every Control Center module sits in a rounded container. Decorating the
 // container (not the module's own background, which differs per module: the
 // music module draws its own) gives every module exactly one glass edge.
-static char kCCDecorKey;
 
 static void DecorateCCModule(UIView *container) {
     CGRect b = container.bounds;
@@ -767,6 +792,8 @@ static void DebugScan(void) {
 @end
 @interface CCUIContentModuleContentContainerView : UIView
 @end
+@interface _CCUIBaseSliderContentView : UIView
+@end
 @interface _UIContextMenuListView : UIView
 @end
 @interface _UIEditMenuListView : UIView
@@ -847,6 +874,16 @@ static void DebugScan(void) {
 
 %end
 
+%end
+
+%group CCSliders
+%hook _CCUIBaseSliderContentView
+- (void)layoutSubviews {
+    %orig;
+    UIView *container = CCContainerOf(self);
+    if (container && gEnabled && gAreaOn[LGAreaCC]) SquareSliderFillClips(self, container.bounds.size.height, 3);
+}
+%end
 %end
 
 %group ControlCenter
@@ -1081,6 +1118,7 @@ static void HookIcons(void) {
                 dlopen("/System/Library/PrivateFrameworks/ControlCenterUI.framework/ControlCenterUI", RTLD_LAZY);
             gCCContainerClass = objc_getClass("CCUIContentModuleContentContainerView");
             if (gCCContainerClass) %init(ControlCenter);
+            if (objc_getClass("_CCUIBaseSliderContentView")) %init(CCSliders);
             HookIcons();
         }
         %init(Effects);
