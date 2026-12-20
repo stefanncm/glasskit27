@@ -1,33 +1,33 @@
 Architectures: iphoneos-arm64 iphoneos-arm64e
 Codename: ios
 Components: main
-Date: Sun, 20 Dec 2026 10:12:12 +0000
+Date: Sun, 20 Dec 2026 10:15:18 +0000
 Description: Lucent - a Liquid Glass look for iOS 15 - 17.3.1 (Dopamine & RootHide)
 Label: Lucent
 Origin: Lucent
 Suite: stable
 Version: 1.0
 MD5Sum:
- f85277b37db61aeac909872ae39c25df             6828 Packages
- 18d25055b7b3e534648932fd9bb96b70             1685 Packages.bz2
- fe2ab270687e674a186c2658e3eca581             1477 Packages.gz
- bb90f651cd904b07309c44979ff93ad8             1432 Packages.xz
- 2ed83b3412ad3b960488c4595e180d3f             1357 Packages.zst
+ c5f2876556ff02d432fbb303c681b5b0             6828 Packages
+ 1a85843ef088ca76a91a51aef7797540             1679 Packages.bz2
+ a13b49afb45ffae5190d8a5046d49e45             1475 Packages.gz
+ 82729b1a0413db8315ca09db3d785c71             1420 Packages.xz
+ ddd98215b375f3cc620ee6ff7f1eb088             1358 Packages.zst
 SHA1:
- 3296dfa5e5f34e157379eadd1037292b7b909934             6828 Packages
- 268d5891046393d8faeb46c1b0d5bc4480178789             1685 Packages.bz2
- 1583fdf6f906e53ad5c27a0d1e9c12562bee0389             1477 Packages.gz
- b3c97892460b5184440089ef863d16bdecae7a7c             1432 Packages.xz
- 371b278f255fdd059470a84e3866e6ec0936d99a             1357 Packages.zst
+ 2aaa3d41b387213ddecf66afb884cf3e218d46b7             6828 Packages
+ 6823ac081993876b38c252f20ee8207dd3dac95e             1679 Packages.bz2
+ e260fa0479b450ce910a6178a048dc6d83cceb00             1475 Packages.gz
+ 84b0aaafc24ac61e50e676acd7fe05ef65d1fd42             1420 Packages.xz
+ f602923fae28539a571590c94f802db4b8caad31             1358 Packages.zst
 SHA256:
- 613c1d9b973dc60292b93873934406c01f4a425dc0206c05efeaa2b169b60c94             6828 Packages
- 9653cbc2f76e1a2c7cbf614522eb0321ea8d6f2a8988b7c2aaa463617a78bb5d             1685 Packages.bz2
- 88b83fb2e0c8fed22dfee0043fc997396190b0c5cb17a3b937066e712710f2d9             1477 Packages.gz
- cf38e13c5cb2a3eb02abd925a48aba7093472659be435d0b42aa5b8fb73630cb             1432 Packages.xz
- 3647b59bc9ede42ef49364c24b1e7b3b56f3f7b2a082d39c39ac8d238f1fa9bf             1357 Packages.zst
+ cf6f8ff38c8b8883dee4e1a34db983ecc06d631491f3757793d8b0f339c7a6ea             6828 Packages
+ b77abf0ec179096f112b372873f91a95f65972c47a5fe30cd0476d428b02f40a             1679 Packages.bz2
+ 970ee79f37dead7d31df4f7a7425f76f15f353f053e63a4bae18ecba033a0c06             1475 Packages.gz
+ ff62aaa7f607f2a494a40784df6cef8befcb8f79672cc8ff07a0656efe994237             1420 Packages.xz
+ 41a5308e9b2e661912a6a621ad4706d846057907994d51d90da19ab031e74b8e             1358 Packages.zst
 SHA512:
- b0cebb8bb341d40fbfc10b45cfab28f9368cc5a69a7ed798a8c8d22cf9ce75992a45df9bdfc813797f36477b2a880deede9dcb238162d38b1f69bfc986e10eeb             6828 Packages
- d88a5c78d4afb7c2c7064b15048a846d41f9d60ac27af633611f1ab66de039413f565deb7ccd8c0a9cab286cc7f677cdb436ccfe443039c21d72087920bc81cc             1685 Packages.bz2
- 9d0f98fceee6e789644a176a916da976e5b78f59d159e23c8d0f03492f0f389f8c0bfbf264dfcdc32b6039e84628862924dd17c9052d03152cef5959806fbcdc             1477 Packages.gz
- d8861873cf22a2ff45caa66cedb93eeab948826865611de57791828fbb1e57ce68bf84516474ae7871d286142a413908a4593d8dbacc39b766be7d5138e6252a             1432 Packages.xz
- cfefa65441b03175454d1204556c8f808e6bf348033c409cc1e8e7d7a9eeec1e35149e0de2e01d415804b80bdd547936aaec12dca945ba29cf22d1c44389ccc3             1357 Packages.zst
+ b661ff03406803d02dd9cdf21c3040d6a63e97a906c53eca860eea3622dea4f59b84d385cd8a6eaac72189ab8e36ec76c4bcebab0c1ca2479ffc65e11d567a04             6828 Packages
+ ca030163009243ffa781cfbee416777cdcaf1758373b2d16a335939f8a3ae699f9b3cd67d2ed58db42e12deccbb032d217cf1cf72d7998332ebc8ab63d027639             1679 Packages.bz2
+ c7bcf764d738a71e7000daa07db0a72765a8495d9f570c0c3f76c6f70145ee3da8e70692bf17c83c3126d484efedc3b18559f4ca107f2bddcd893a8e4ae2d1fe             1475 Packages.gz
+ cf0f9170b8baa6134753f656b682de9789cb76edae919a1bde6f20727c603ea7a3c54deeac247ea324fe20dd05f5a4905b65e114da0113811132f548fb9e7b82             1420 Packages.xz
+ 06104cc4eebe90532bf1e39937cf1327f829efa0e92495feb6b41da34596bc2ccbba098bfa411a58bf83d5f03f2942b7734f5e1e04327b8fc5793e568b495c43             1358 Packages.zst
