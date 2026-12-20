@@ -235,6 +235,26 @@ void lg_style_icon(uint8_t *px, int w, int h, size_t stride, const lg_params *p)
     rgb accent = mixc(bg, white, 0.12f);
     if (lum(accent) < 0.35f) accent = mixc(accent, white, 0.35f);
 
+    // Dark style: how to recolour the symbol, decided once for the whole icon
+    // from its solid part, so every pixel of it (edges included) is treated
+    // the same.
+    //  1 = pale symbol on a coloured background: it takes the background colour
+    //      (white phone on green -> green phone on dark)
+    //  2 = black or grey symbol on a light background: it turns light
+    //  0 = coloured symbol (red YouTube box, Gmail's M): keeps its colours
+    int darkMode = 0;
+    {
+        float sl = 0, ss = 0, cnt = 0;
+        for (int i = 0; i < N; i++) if (F[i] > 0.8f && A[i] > 0.5f) {
+            rgb c = { R[i], G[i], B[i] }; sl += lum(c); ss += sat(c); cnt += 1;
+        }
+        if (cnt > 0) {
+            float Lg = sl / cnt, Sg = ss / cnt;
+            if (Lg > 0.55f && Sg < 0.18f && bgSat > 0.25f) darkMode = 1;
+            else if (Lg < 0.30f && Sg < 0.30f && bgLum > 0.6f) darkMode = 2;
+        }
+    }
+
     float rad = clampf(p->corner, 0.05f, 0.5f) * w;
     float s = w / 120.f;                       // ~1.5 px edge width at 180 px
     float rim = clampf(p->rim, 0, 1);
@@ -255,10 +275,16 @@ void lg_style_icon(uint8_t *px, int w, int h, size_t stride, const lg_params *p)
             switch (style) {
             case LG_DARK: {
                 rgb base = mixc((rgb){ 0.205f, 0.205f, 0.22f }, (rgb){ 0.105f, 0.105f, 0.115f }, fy);
-                rgb glyph = c;
                 if (busy) { outC = mixc(base, (rgb){ c.r * 0.78f, c.g * 0.78f, c.b * 0.78f }, 0.92f); break; }   // keep photo-like icons, dimmed
-                if (sat(c) < 0.18f && lum(c) > 0.55f && bgSat > 0.25f) glyph = mixc(accent, white, 0.25f * (1 - glyphLight));
-                else if (lum(c) < 0.25f && bgLum > 0.6f) glyph = mixc(white, c, 0.15f);   // dark symbol on light: make it light
+                // A symbol's soft edge pixels are part background colour; take that
+                // out first, or a ring of the old background stays visible.
+                rgb e = mixc(bgTop, bgBottom, smooth(0.08f, 0.92f, fy));
+                float k = fmaxf(f, 0.3f);
+                rgb pure = { clampf((c.r - e.r * (1 - f)) / k, 0, 1), clampf((c.g - e.g * (1 - f)) / k, 0, 1),
+                             clampf((c.b - e.b * (1 - f)) / k, 0, 1) };
+                rgb glyph = pure;
+                if (darkMode == 1) glyph = mixc(accent, white, 0.25f * (1 - glyphLight));
+                else if (darkMode == 2) glyph = (rgb){ 0.92f, 0.92f, 0.93f };
                 outC = mixc(base, glyph, f);
                 break;
             }

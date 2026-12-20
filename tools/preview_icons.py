@@ -71,11 +71,19 @@ samples = [
         cv.drawCircle(90, 90, 70, fill(0xFF5E6068)), cv.drawCircle(90, 90, 58, fill(0xFFE4E5E9)),
         [(cv.save(), cv.rotate(k, 90, 90), cv.drawRect(skia.Rect(87, 34, 93, 90), fill(0xFF5E6068)), cv.restore()) for k in (0, 120, 240)],
         cv.drawCircle(90, 90, 12, fill(0xFF5E6068)))),
+    ("red box on white", lambda cv: (cv.drawPaint(fill(0xFFFFFFFF)),
+        cv.drawRRect(skia.RRect.MakeRectXY(skia.Rect(30, 52, 150, 128), 22, 22), fill(0xFFFF0000)),
+        cv.drawPath(skia.Path().moveTo(78, 70).lineTo(110, 90).lineTo(78, 110).close(), fill(0xFFFFFFFF)))),
+    ("black spiral on yellow", lambda cv: (cv.drawPaint(lin(0xFFFFD84A, 0xFFF6B800)),
+        cv.drawPath((lambda p: [p.moveTo(90, 90)] and [p.lineTo(90 + 3.2 * t / 10 * math.cos(t / 10), 90 + 3.2 * t / 10 * math.sin(t / 10)) for t in range(1, 200)] and p)(skia.Path()),
+            skia.Paint(AntiAlias=True, Style=skia.Paint.kStroke_Style, StrokeWidth=11, Color=0xFF111111, StrokeCap=skia.Paint.kRound_Cap)))),
     ("multicolour", lambda cv: (cv.drawPaint(fill(0xFFFFFFFF)),
         cv.drawCircle(68, 68, 20, fill(0xFFEA4335)), cv.drawCircle(112, 68, 20, fill(0xFF4285F4)),
         cv.drawCircle(68, 112, 20, fill(0xFFFBBC05)), cv.drawCircle(112, 112, 20, fill(0xFF34A853)))),
 ]
 styles = [("Original", None), ("Default", 0), ("Dark", 1), ("Clear light", 2), ("Clear dark", 3), ("Tinted light", 4), ("Tinted dark", 5)]
+import os
+if os.environ.get("ONLY"): styles = [x for x in styles if x[0] in os.environ["ONLY"].split(",")]
 tint = (0.25, 0.55, 1.0)
 
 base = [icon(d) for _, d in samples]
