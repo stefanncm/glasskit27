@@ -268,6 +268,24 @@ static CAShapeLayer *ShapeMaskOf(UIView *v) {
     return nil;
 }
 
+// Control Center module tiles. A slider is: container > slider > ... > track
+// material (full size, in a full-size parent) + fill material (full size, but
+// inside a smaller clipping view that cuts its top off flat). Glass goes inside
+// the track material only, so it has the track's exact, live shape (it also
+// follows the expand animation) and sits below the fill.
+static Class gCCContainerClass;
+static UIView *CCContainerOf(UIView *v) {
+    if (!gCCContainerClass) return nil;
+    for (UIView *s = v.superview; s; s = s.superview) if ([s isKindOfClass:gCCContainerClass]) return s;
+    return nil;
+}
+static BOOL SameSize(CGSize a, CGSize b) { return fabs(a.width - b.width) < 2 && fabs(a.height - b.height) < 2; }
+static BOOL IsCCTrack(UIView *v, UIView *container) {
+    if (!container || !v.superview) return NO;
+    CGSize c = container.bounds.size;
+    return SameSize(v.bounds.size, c) && SameSize(v.superview.bounds.size, c);
+}
+
 // Glass on a material view itself. `below`: insert under this layer (content).
 static void UpdateDecor(UIView *v, CALayer *below) {
     if (!v.window) return;
@@ -279,9 +297,19 @@ static void UpdateDecor(UIView *v, CALayer *below) {
     // decorating each of them draws overlapping shapes. The dock gets exactly
     // one glass shape from the SBDockView hook instead.
     if (area == LGAreaDock) { RemoveDecor(v); return; }
-    // Control Center: glass only on the module tiles (DecorateCCModule). The
-    // general search drew stray outlines around expanded modules.
-    if (area == LGAreaCC) { RemoveDecor(v); return; }
+    // Control Center: glass only inside a tile's track material (see above);
+    // nothing else, so sliders' fills and expanded views are never touched.
+    if (area == LGAreaCC) {
+        UIView *container = CCContainerOf(v);
+        static Class mt;
+        if (!mt) mt = objc_getClass("MTMaterialView");
+        if (container && mt && [v isKindOfClass:mt] && IsCCTrack(v, container) && gEnabled && gAreaOn[LGAreaCC]) {
+            CGFloat r = CornerRadiusFor(v);
+            if (r <= 0) r = CornerRadiusFor(container);
+            ApplyDecor(v, &kDecorKey, v.layer, v.bounds, MIN(r, MIN(v.bounds.size.width, v.bounds.size.height) / 2), nil, nil, NO);
+        } else RemoveDecor(v);
+        return;
+    }
 
     CGRect b = v.bounds;
     CGSize screen = UIScreen.mainScreen.bounds.size;
@@ -439,7 +467,6 @@ static void DecorateDock(UIView *dock) {
 // container (not the module's own background, which differs per module: the
 // music module draws its own) gives every module exactly one glass edge.
 static char kCCDecorKey;
-static Class gCCContainerClass;
 
 static void DecorateCCModule(UIView *container) {
     CGRect b = container.bounds;
@@ -455,26 +482,25 @@ static void DecorateCCModule(UIView *container) {
         [d removeFromSuperlayer]; objc_setAssociatedObject(container, &kCCDecorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         return;
     }
-    // Directly above the module's frosted background, below its content. In
-    // sliders the background is nested a few levels down, with the fill above it
-    // (seen in a diagnostic file from iOS 17.3.1), so search for the full-size
-    // material at any depth and draw in its parent, just above it.
-    UIView *material = nil;
+    // Tiles with a track material are decorated inside it (UpdateDecor). Only
+    // tiles without one (the music module draws its own background) get glass
+    // here: on top, edge light and faint sheen only, never a tint over content.
+    static Class mt;
+    if (!mt) mt = objc_getClass("MTMaterialView");
+    BOOL hasTrack = NO;
     NSMutableArray *queue = [NSMutableArray arrayWithArray:container.subviews];
-    for (int level = 0; level < 6 && queue.count && !material; level++) {
+    for (int level = 0; level < 6 && queue.count && !hasTrack; level++) {
         NSMutableArray *next = [NSMutableArray array];
         for (UIView *v in queue) {
-            CGRect f = [v.superview convertRect:v.frame toView:container];
-            if (IsMaterial(v) && fabs(f.size.width - b.size.width) < 2 && fabs(f.size.height - b.size.height) < 2) { material = v; break; }
+            if (mt && [v isKindOfClass:mt] && IsCCTrack(v, container)) { hasTrack = YES; break; }
             [next addObjectsFromArray:v.subviews];
         }
         queue = next;
     }
+    CALayer *own = objc_getAssociatedObject(container, &kCCDecorKey);
+    if (hasTrack) { [own removeFromSuperlayer]; objc_setAssociatedObject(container, &kCCDecorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); return; }
     CGFloat r = MIN(radius, MIN(b.size.width, b.size.height) / 2);
-    if (material && material.superview)
-        ApplyDecor(container, &kCCDecorKey, material.superview.layer, material.frame, r, nil, material.layer, NO);
-    else   // no frosted background found: on top, but never tint over the content
-        ApplyDecor(container, &kCCDecorKey, container.layer, b, r, nil, nil, YES);
+    ApplyDecor(container, &kCCDecorKey, container.layer, b, r, nil, nil, YES);
 }
 
 // ---------------------------------------------------------------- widgets ---
@@ -709,7 +735,7 @@ static void DebugScan(void) {
             // Every Control Center slider, each once (brightness, volume, ...).
             NSMutableArray *sliders = [NSMutableArray array];
             CollectViews(w, ^BOOL(UIView *x) { NSString *n = NSStringFromClass(x.class);
-                return [n hasPrefix:@"CCUI"] && [n containsString:@"Slider"] && ![n hasPrefix:@"_"]; }, sliders);
+                return [n containsString:@"Slider"] && ![n hasPrefix:@"_"] && CCContainerOf(x) != nil; }, sliders);
             for (UIView *sl in sliders) {
                 // Skip sliders nested in another slider found here.
                 BOOL nested = NO;
@@ -773,7 +799,9 @@ static void DebugScan(void) {
         NSNumber *a = objc_getAssociatedObject(self, &kAreaKey);
         int area = a ? a.intValue : (self.window ? AreaForView(self) : LGAreaUnknown);
         // Not the dock: thinning its stacked materials shows them as separate shapes.
-        if (area != LGAreaDock && (area == LGAreaUnknown || gAreaOn[area])) weighting *= 0.35 + 0.65 * (gGlass / 0.5);
+        // Not the dock (thinning its stacked materials shows them as separate
+        // shapes) and not Control Center (sliders draw their fill with materials).
+        if (area != LGAreaDock && area != LGAreaCC && (area == LGAreaUnknown || gAreaOn[area])) weighting *= 0.35 + 0.65 * (gGlass / 0.5);
     }
     %orig(weighting);
 }
