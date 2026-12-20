@@ -308,6 +308,28 @@
 			<key>label</key>
 			<string>Glass Edges on Icons</string>
 		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>While on, Lucent saves how long-press menus and the Control Center sliders are built to /var/mobile/Documents/Lucent-debug.txt. Long-press an app icon, open Control Center, then turn this off and share the file (Filza). It stops by itself after 3 of each.</string>
+			<key>label</key>
+			<string>Troubleshooting</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.lucent.prefs/changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.lucent.prefs</string>
+			<key>key</key>
+			<string>debug</string>
+			<key>label</key>
+			<string>Save Menu Structure</string>
+		</dict>
 	</array>
 	<key>title</key>
 	<string>Lucent</string>

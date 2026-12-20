@@ -37,6 +37,7 @@ static float gTint[3] = { 0.25f, 0.55f, 1.0f };
 static BOOL  gIconGlass = YES;       // glass edge on icons
 static BOOL  gIconsOn = YES;
 static BOOL  gIsSpringBoard = NO;
+static BOOL  gDebug = NO;            // save menu / Control Center structure to a file
 
 static NSDictionary *TintColors(void) {
     return @{ @"blue": @[@0.25, @0.55, @1.0],  @"purple": @[@0.62, @0.42, @1.0], @"pink": @[@1.0, @0.38, @0.62],
@@ -65,6 +66,7 @@ static void LoadPrefs(void) {
     gIconStyle = (int)PFloat(p, @"iconStyle", LG_DEFAULT);
     if (gIconStyle < LG_DEFAULT || gIconStyle > LG_TINT_DARK) gIconStyle = LG_DEFAULT;
     gIconGlass = PBool(p, @"iconGlass", YES);
+    gDebug     = PBool(p, @"debug", NO);
     NSArray *t = TintColors()[[p[@"tint"] isKindOfClass:NSString.class] ? p[@"tint"] : @"blue"] ?: TintColors()[@"blue"];
     for (int i = 0; i < 3; i++) gTint[i] = [t[i] floatValue];
 }
@@ -80,6 +82,20 @@ static void LoadPrefs(void) {
 - (CALayer *)hitTest:(CGPoint)p { return nil; }
 - (BOOL)containsPoint:(CGPoint)p { return NO; }
 @end
+
+// Touches are routed between processes by the render server: a tap goes to
+// whichever process owns the topmost hit-testable layer under the finger.
+// Widgets are drawn by their own process, so a SpringBoard glass layer on top
+// of one took its taps (only long presses, handled by SpringBoard, worked).
+// Mark every glass layer as not hit-testable for the render server too.
+static void NoHitTesting(CALayer *layer) {
+    static SEL sel;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ sel = NSSelectorFromString(@"setAllowsHitTesting:"); });
+    if ([layer respondsToSelector:sel]) ((void (*)(id, SEL, BOOL))objc_msgSend)(layer, sel, NO);
+    for (CALayer *sub in layer.sublayers) NoHitTesting(sub);
+    if (layer.mask) NoHitTesting(layer.mask);
+}
 
 
 static char kDecorKey, kAreaKey;
@@ -149,6 +165,7 @@ static void ApplyDecor(UIView *owner, const void *key, CALayer *host, CGRect fra
         sheen.startPoint = CGPointMake(0.5, 0); sheen.endPoint = CGPointMake(0.5, 0.55);
         for (CALayer *l in @[tint, sheen]) { l.masksToBounds = YES; if (@available(iOS 13.0, *)) l.cornerCurve = kCACornerCurveContinuous; }
         [decor addSublayer:tint]; [decor addSublayer:sheen]; [decor addSublayer:rimLayer];
+        NoHitTesting(decor);
         objc_setAssociatedObject(owner, key, decor, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     } else {
         tint = decor.sublayers[0]; sheen = (CAGradientLayer *)decor.sublayers[1]; rimLayer = (CAGradientLayer *)decor.sublayers[2];
@@ -211,6 +228,7 @@ static void ApplyPathDecor(UIView *owner, const void *key, CALayer *host, CGRect
         sheen.startPoint = CGPointMake(0.5, 0); sheen.endPoint = CGPointMake(0.5, 0.55);
         rim.startPoint = CGPointMake(0, 0); rim.endPoint = CGPointMake(1, 1);
         [decor addSublayer:sheen]; [decor addSublayer:rim];
+        NoHitTesting(decor);
         objc_setAssociatedObject(owner, key, decor, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     } else {
         sheen = (CAGradientLayer *)decor.sublayers[0]; rim = (CAGradientLayer *)decor.sublayers[1];
@@ -539,10 +557,131 @@ static void Refresh(UIView *v) {
     if (IsMaterial(v) || [n containsString:@"DockView"] || [n isEqualToString:@"SBIconView"] || [n hasPrefix:@"CCUIContentModule"]) [v setNeedsLayout];
 }
 
-static void RefreshAll(void) {
+// Every window of the app: scene windows plus the app's own list (SpringBoard
+// keeps some windows, like the one of a long-press menu, outside the scenes).
+static NSArray<UIWindow *> *AllWindows(void) {
+    NSMutableOrderedSet *set = [NSMutableOrderedSet orderedSet];
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes)
-        if ([scene isKindOfClass:UIWindowScene.class])
-            for (UIWindow *w in ((UIWindowScene *)scene).windows) Refresh(w);
+        if ([scene isKindOfClass:UIWindowScene.class]) [set addObjectsFromArray:((UIWindowScene *)scene).windows];
+    SEL sel = NSSelectorFromString(@"windows");
+    id list = [UIApplication.sharedApplication respondsToSelector:sel] ? ((id (*)(id, SEL))objc_msgSend)(UIApplication.sharedApplication, sel) : nil;
+    if ([list isKindOfClass:NSArray.class]) [set addObjectsFromArray:list];
+    return set.array;
+}
+
+static void RefreshAll(void) {
+    for (UIWindow *w in AllWindows()) Refresh(w);
+}
+
+// ------------------------------------------------------------- diagnostic ---
+
+// With "Save Menu Structure" on, SpringBoard writes how a long-press menu and the
+// Control Center sliders are built (views, layers, rounding, masks, effects) to
+// /var/mobile/Documents/Lucent-debug.txt. At most 3 of each, then it stops.
+static NSString *DescribeView(UIView *v) {
+    NSMutableString *d = [NSMutableString stringWithFormat:@"%@ frame=%@ alpha=%.2f%@%@",
+        NSStringFromClass(v.class), NSStringFromCGRect(v.frame), v.alpha, v.hidden ? @" HIDDEN" : @"",
+        v.clipsToBounds ? @" clips" : @""];
+    CALayer *l = v.layer;
+    if (l.cornerRadius > 0) [d appendFormat:@" radius=%.1f", l.cornerRadius];
+    if (@available(iOS 13.0, *)) if (l.cornerRadius > 0) [d appendFormat:@" curve=%@", l.cornerCurve];
+    if ([v respondsToSelector:@selector(_continuousCornerRadius)]) {
+        CGFloat r = ((CGFloat (*)(id, SEL))objc_msgSend)(v, @selector(_continuousCornerRadius));
+        if (r > 0) [d appendFormat:@" contRadius=%.1f", r];
+    }
+    if (l.mask) {
+        [d appendFormat:@" MASK=%@ maskFrame=%@", NSStringFromClass(l.mask.class), NSStringFromCGRect(l.mask.frame)];
+        if ([l.mask isKindOfClass:CAShapeLayer.class] && ((CAShapeLayer *)l.mask).path)
+            [d appendFormat:@" maskPath=%@", NSStringFromCGRect(CGPathGetBoundingBox(((CAShapeLayer *)l.mask).path))];
+        if (l.mask.cornerRadius > 0) [d appendFormat:@" maskRadius=%.1f", l.mask.cornerRadius];
+        if (l.mask.sublayers.count) [d appendFormat:@" maskSublayers=%lu", (unsigned long)l.mask.sublayers.count];
+    }
+    if (v.maskView) [d appendFormat:@" MASKVIEW=%@ %@", NSStringFromClass(v.maskView.class), NSStringFromCGRect(v.maskView.frame)];
+    if ([v isKindOfClass:UIVisualEffectView.class]) {
+        UIVisualEffectView *e = (UIVisualEffectView *)v;
+        [d appendFormat:@" effect=%@", e.effect ? NSStringFromClass(e.effect.class) : @"nil"];
+        SEL be = NSSelectorFromString(@"backgroundEffects");
+        if ([e respondsToSelector:be]) {
+            id list = ((id (*)(id, SEL))objc_msgSend)(e, be);
+            if ([list isKindOfClass:NSArray.class] && [(NSArray *)list count]) {
+                NSMutableArray *names = [NSMutableArray array];
+                for (id x in (NSArray *)list) [names addObject:NSStringFromClass([x class])];
+                [d appendFormat:@" backgroundEffects=[%@]", [names componentsJoinedByString:@","]];
+            }
+        }
+    }
+    NSMutableArray *subl = [NSMutableArray array];
+    for (CALayer *sl in l.sublayers) {
+        BOOL isView = NO;
+        for (UIView *sv in v.subviews) if (sv.layer == sl) { isView = YES; break; }
+        if (!isView) [subl addObject:sl.name.length ? [NSString stringWithFormat:@"%@(%@)", NSStringFromClass(sl.class), sl.name] : NSStringFromClass(sl.class)];
+    }
+    if (subl.count) [d appendFormat:@" layers=[%@]", [subl componentsJoinedByString:@","]];
+    return d;
+}
+
+static void DumpTree(UIView *v, int depth, int maxDepth, NSMutableString *out) {
+    [out appendFormat:@"%@%@\n", [@"" stringByPaddingToLength:depth * 2 withString:@" " startingAtIndex:0], DescribeView(v)];
+    if (depth >= maxDepth) return;
+    for (UIView *s in v.subviews) DumpTree(s, depth + 1, maxDepth, out);
+}
+
+static void WriteDebug(NSString *title, UIView *root, UIView *focus) {
+    NSMutableString *out = [NSMutableString stringWithFormat:@"\n===== %@ (%@, iOS %@) =====\n", title, [NSDate date], UIDevice.currentDevice.systemVersion];
+    [out appendString:@"-- ancestors of the focus view, innermost first --\n"];
+    for (UIView *a = focus; a; a = a.superview) [out appendFormat:@"%@\n", DescribeView(a)];
+    [out appendString:@"-- tree --\n"];
+    DumpTree(root, 0, 16, out);
+    NSString *dir = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents"];
+    [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    NSString *path = [dir stringByAppendingPathComponent:@"Lucent-debug.txt"];
+    NSFileHandle *h = [NSFileHandle fileHandleForWritingAtPath:path];
+    if (!h) { [[NSData data] writeToFile:path atomically:YES]; h = [NSFileHandle fileHandleForWritingAtPath:path]; }
+    [h seekToEndOfFile];
+    [h writeData:[out dataUsingEncoding:NSUTF8StringEncoding]];
+    [h closeFile];
+    NSLog(@"[Lucent] wrote %@ to %@", title, path);
+}
+
+static UIView *FindView(UIView *v, BOOL (^match)(UIView *)) {
+    if (!v.hidden && v.alpha > 0.01 && match(v)) return v;
+    for (UIView *s in v.subviews) { UIView *f = FindView(s, match); if (f) return f; }
+    return nil;
+}
+
+static void DebugScan(void) {
+    static int menus = 0, sliders = 0;
+    static __weak UIView *lastMenu, *lastSlider;
+    if (!gDebug || (menus >= 3 && sliders >= 3)) return;
+    {
+        for (UIWindow *w in AllWindows()) {
+            if (w.hidden) continue;
+            if (menus < 3) {
+                UIView *m = FindView(w, ^BOOL(UIView *x) { return [NSStringFromClass(x.class) containsString:@"ContextMenu"]; });
+                if (m && m != lastMenu) {
+                    lastMenu = m;
+                    // Root: the outermost ancestor that is still part of the menu.
+                    UIView *root = m;
+                    for (UIView *a = m.superview; a && a != w; a = a.superview)
+                        if ([NSStringFromClass(a.class) containsString:@"ContextMenu"]) root = a;
+                    // Focus: the first visual effect view inside the menu, if any.
+                    UIView *focus = FindView(root, ^BOOL(UIView *x) { return [x isKindOfClass:UIVisualEffectView.class]; }) ?: m;
+                    WriteDebug([NSString stringWithFormat:@"long-press menu %d", ++menus], root, focus);
+                }
+            }
+            if (sliders < 3) {
+                UIView *sl = FindView(w, ^BOOL(UIView *x) { NSString *n = NSStringFromClass(x.class);
+                    return [n hasPrefix:@"CCUI"] && [n containsString:@"Slider"]; });
+                if (sl && sl != lastSlider) {
+                    lastSlider = sl;
+                    UIView *root = sl;
+                    for (UIView *a = sl.superview; a && a != w; a = a.superview)
+                        if (gCCContainerClass && [a isKindOfClass:gCCContainerClass]) { root = a; break; }
+                    WriteDebug([NSString stringWithFormat:@"control center slider %d", ++sliders], root, sl);
+                }
+            }
+        }
+    }
 }
 
 // ------------------------------------------------------------------- hooks ---
@@ -835,6 +974,9 @@ static void HookIcons(void) {
             HookIcons();
         }
         %init(Effects);
+
+        if (gIsSpringBoard)
+            [NSTimer scheduledTimerWithTimeInterval:0.6 repeats:YES block:^(NSTimer *t) { if (gDebug) DebugScan(); }];
 
         int token;
         notify_register_dispatch(kChanged, &token, dispatch_get_main_queue(), ^(int t) {
