@@ -332,14 +332,42 @@ static CGFloat RoundCCRadius(CGSize sz) {
     return MIN(mn * 0.3, 56);                         // big tile
 }
 
+// Set a view's corner radius the way UIKit / Materials do it, so frosted views
+// also round their inner backdrop layers (setting layer.cornerRadius alone left
+// the visible blur with its old corners while the glass edge used the new ones).
+static void SetContinuousRadius(UIView *v, CGFloat r) {
+    static SEL sel;
+    if (!sel) sel = NSSelectorFromString(@"_setContinuousCornerRadius:");
+    if ([v respondsToSelector:sel]) ((void (*)(id, SEL, CGFloat))objc_msgSend)(v, sel, r);
+    else v.layer.cornerRadius = r;
+    if (fabs(v.layer.cornerRadius - r) > 0.5) v.layer.cornerRadius = r;
+    if (@available(iOS 13.0, *)) v.layer.cornerCurve = kCACornerCurveContinuous;
+}
+
 static void RoundFullSize(UIView *v, CGSize full, CGFloat r, int depth) {
     for (UIView *s in v.subviews) {
         // The volume slider keeps a hidden twin at an offset: same size counts.
-        if (SameSize(s.bounds.size, full) && s.layer.cornerRadius > 0 && fabs(s.layer.cornerRadius - r) > 0.5) {
-            s.layer.cornerRadius = r;
-            if (@available(iOS 13.0, *)) s.layer.cornerCurve = kCACornerCurveContinuous;
-        }
+        if (SameSize(s.bounds.size, full) && s.layer.cornerRadius > 0 && fabs(s.layer.cornerRadius - r) > 0.5)
+            SetContinuousRadius(s, r);
         if (depth > 0) RoundFullSize(s, full, r, depth - 1);
+    }
+}
+
+static void RoundSliders(UIView *v, int depth) {
+    for (UIView *s in v.subviews) {
+        NSString *n = NSStringFromClass(s.class);
+        if ([n hasSuffix:@"SliderView"] && ![n hasPrefix:@"_"]) {
+            // A slider is rounded by its own size (in the expanded volume view
+            // it sits in a wider container).
+            CGFloat r = RoundCCRadius(s.bounds.size);
+            if (r > 0) {
+                if (fabs(s.layer.cornerRadius - r) > 0.5) SetContinuousRadius(s, r);
+                RoundFullSize(s, s.bounds.size, r, 8);
+                SquareSliderFillClips(s, s.bounds.size.height, 8);
+            }
+            continue;
+        }
+        if (depth > 0) RoundSliders(s, depth - 1);
     }
 }
 
@@ -348,11 +376,9 @@ static void RoundCCModule(UIView *container) {
     CGSize full = container.bounds.size;
     CGFloat r = RoundCCRadius(full);
     if (r <= 0) return;
-    if (fabs(container.layer.cornerRadius - r) > 0.5) {
-        container.layer.cornerRadius = r;
-        if (@available(iOS 13.0, *)) container.layer.cornerCurve = kCACornerCurveContinuous;
-    }
+    if (fabs(container.layer.cornerRadius - r) > 0.5) SetContinuousRadius(container, r);
     RoundFullSize(container, full, r, 10);
+    RoundSliders(container, 6);
     SquareSliderFillClips(container, full.height, 10);
 }
 
