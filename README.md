@@ -22,6 +22,12 @@ left), a soft sheen at the top and an adjustable tint:
 - Other panels
 - Optional: rounded menus, alerts and pop-ups **inside apps**
 
+**Round Control Center modules** (on by default), like iOS 26/27: buttons become circles,
+sliders and wide modules capsules (also expanded), big tiles rounded squares. Only the
+module outlines are rounded, never a slider's fill. Turning it off takes effect after a
+respring. Turn off similar options in other tweaks (for example Orbit's round modules),
+or they conflict.
+
 **Liquid Glass** slider, like iOS 27's Settings → Appearance → Liquid Glass:
 - left = **More Clear**: the system blur is drawn lighter, so more of the wallpaper shows
 - middle = **Default**

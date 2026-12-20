@@ -37,6 +37,7 @@ static float gTint[3] = { 0.25f, 0.55f, 1.0f };
 static BOOL  gIconGlass = YES;       // glass edge on icons
 static BOOL  gIconsOn = YES;
 static BOOL  gIsSpringBoard = NO;
+static BOOL  gRoundCC = YES;         // iOS 26/27-style round Control Center modules
 static BOOL  gDebug = NO;            // save menu / Control Center structure to a file
 static int   gDebugMenus = 0, gDebugSliders = 0;
 static NSMutableSet *gDebugSeen;
@@ -63,6 +64,7 @@ static void LoadPrefs(void) {
     gAreaOn[LGAreaWidget] = PBool(p, @"widgets", YES);
     gAreaOn[LGAreaMenu]   = PBool(p, @"menus", YES);
     gAreaOn[LGAreaOther]  = PBool(p, @"otherPanels", YES);
+    gRoundCC = PBool(p, @"roundCC", YES);
     gAreaOn[LGAreaApp]    = PBool(p, @"apps", YES);
     gIconsOn   = PBool(p, @"icons", YES);
     gIconStyle = (int)PFloat(p, @"iconStyle", LG_DEFAULT);
@@ -308,6 +310,42 @@ static BOOL IsCCTrack(UIView *v, UIView *container) {
     return SameSize(v.bounds.size, c) && SameSize(v.superview.bounds.size, c);
 }
 
+// iOS 26/27-style round Control Center modules: single buttons become circles,
+// sliders and wide modules capsules (also when expanded), big tiles rounded
+// squares with large corners. Only the module's outline and the full-size
+// layers inside it are rounded, never a slider's fill-clipping view (rounding
+// that one turns the fill into a blob).
+static CGFloat RoundCCRadius(CGSize sz) {
+    CGFloat mn = MIN(sz.width, sz.height), mx = MAX(sz.width, sz.height);
+    if (mn <= 0) return 0;
+    if (mn <= 80 || mx / mn >= 1.8) return mn / 2;   // circle or capsule
+    return MIN(mn * 0.3, 56);                         // big tile
+}
+
+static void RoundFullSize(UIView *v, CGSize full, CGFloat r, int depth) {
+    for (UIView *s in v.subviews) {
+        // The volume slider keeps a hidden twin at an offset: same size counts.
+        if (SameSize(s.bounds.size, full) && s.layer.cornerRadius > 0 && fabs(s.layer.cornerRadius - r) > 0.5) {
+            s.layer.cornerRadius = r;
+            if (@available(iOS 13.0, *)) s.layer.cornerCurve = kCACornerCurveContinuous;
+        }
+        if (depth > 0) RoundFullSize(s, full, r, depth - 1);
+    }
+}
+
+static void RoundCCModule(UIView *container) {
+    if (!gEnabled || !gRoundCC || !container.window) return;
+    CGSize full = container.bounds.size;
+    CGFloat r = RoundCCRadius(full);
+    if (r <= 0) return;
+    if (fabs(container.layer.cornerRadius - r) > 0.5) {
+        container.layer.cornerRadius = r;
+        if (@available(iOS 13.0, *)) container.layer.cornerCurve = kCACornerCurveContinuous;
+    }
+    RoundFullSize(container, full, r, 10);
+    SquareSliderFillClips(container, full.height, 10);
+}
+
 // Glass on a material view itself. `below`: insert under this layer (content).
 static void UpdateDecor(UIView *v, CALayer *below) {
     if (!v.window) return;
@@ -325,6 +363,7 @@ static void UpdateDecor(UIView *v, CALayer *below) {
         UIView *container = CCContainerOf(v);
         static Class mt;
         if (!mt) mt = objc_getClass("MTMaterialView");
+        if (container) RoundCCModule(container);
         if (container && mt && [v isKindOfClass:mt] && IsCCTrack(v, container) && gEnabled && gAreaOn[LGAreaCC]) {
             CGFloat r = CornerRadiusFor(v);
             if (r <= 0) r = CornerRadiusFor(container);
@@ -494,6 +533,7 @@ static void DecorateDock(UIView *dock) {
 // music module draws its own) gives every module exactly one glass edge.
 
 static void DecorateCCModule(UIView *container) {
+    RoundCCModule(container);
     CGRect b = container.bounds;
     CGFloat radius = CornerRadiusFor(container);
     for (UIView *s in container.subviews)   // rounding may be on a full-size child
@@ -881,6 +921,7 @@ static void DebugScan(void) {
 - (void)layoutSubviews {
     %orig;
     UIView *container = CCContainerOf(self);
+    if (container) RoundCCModule(container);
     if (container && gEnabled && gAreaOn[LGAreaCC]) SquareSliderFillClips(self, container.bounds.size.height, 3);
 }
 %end

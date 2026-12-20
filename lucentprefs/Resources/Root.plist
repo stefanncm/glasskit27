@@ -200,6 +200,28 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
+			<string>Round modules like iOS 26/27: buttons become circles, sliders and wide modules capsules, big tiles rounded squares. Turn off similar options in other tweaks (for example Orbit) to avoid conflicts.</string>
+			<key>label</key>
+			<string>Control Center</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.lucent.prefs/changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.lucent.prefs</string>
+			<key>key</key>
+			<string>roundCC</string>
+			<key>label</key>
+			<string>Round Control Center Modules</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
 			<string>Every app’s icon is restyled, including App Store apps. Tint Colour is used by the Tinted styles. Tap Respring at the top right to apply icon changes.</string>
 			<key>label</key>
 			<string>App Icons</string>
