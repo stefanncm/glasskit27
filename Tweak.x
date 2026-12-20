@@ -402,33 +402,40 @@ static void RoundSliders(UIView *v, int depth) {
     }
 }
 
-// Small tiles sit in Control Center's module grid; expanded modules are shown
-// on their own, outside it.
-static BOOL InCCGrid(UIView *v) {
-    for (UIView *s = v.superview; s; s = s.superview)
-        if ([NSStringFromClass(s.class) isEqualToString:@"CCUIModuleCollectionView"]) return YES;
+static BOOL HasSlider(UIView *v, int depth) {
+    for (UIView *s in v.subviews) {
+        NSString *n = NSStringFromClass(s.class);
+        if ([n hasSuffix:@"SliderView"] && ![n hasPrefix:@"_"]) return YES;
+        if (depth > 0 && HasSlider(s, depth - 1)) return YES;
+    }
     return NO;
 }
 
-static UIView *FindSameSizeSlider(UIView *v, CGSize full, int depth) {
-    for (UIView *s in v.subviews) {
-        NSString *n = NSStringFromClass(s.class);
-        if ([n hasSuffix:@"SliderView"] && ![n hasPrefix:@"_"] && SameSize(s.bounds.size, full)) return s;
-        if (depth > 0) { UIView *f = FindSameSizeSlider(s, full, depth - 1); if (f) return f; }
-    }
-    return nil;
+// The corner radius a module tile should have at its current size, or `stock`
+// to keep iOS's own value. Decided by size (not by where the tile is), so it
+// also gives the right value at the start of an expand/collapse animation, when
+// Control Center sets the radius it animates to.
+//  - slider tiles (tall, with a slider): capsule, small and expanded
+//  - small tiles (up to 170 pt, the grid sizes 72 and 159): circle / capsule /
+//    rounded square
+//  - other expanded modules (menus, calculator, music): iOS's own radius
+static CGFloat DesiredCCRadius(UIView *container, CGFloat stock) {
+    CGSize sz = container.bounds.size;
+    CGFloat mn = MIN(sz.width, sz.height), mx = MAX(sz.width, sz.height);
+    if (mn <= 0) return stock;
+    if (mx / mn >= 1.8 && HasSlider(container, 5)) return mn / 2;
+    if (mx <= 170) return RoundCCRadius(sz);
+    return stock;
 }
 
 static void RoundCCModule(UIView *container) {
     if (!gEnabled || !gRoundCC || !container.window) return;
     CGSize full = container.bounds.size;
-    BOOL expanded = !InCCGrid(container);
-    // Expanded modules keep iOS's own shapes (their menus and calculator rows run
-    // to the edges), except sliders: an expanded slider and its background are a
-    // capsule together.
-    BOOL sliderTile = FindSameSizeSlider(container, full, 4) != nil;
-    if (expanded && !sliderTile) { RoundSliders(container, 6); SquareSliderFillClips(container, full.height, 10); return; }
-    CGFloat r = sliderTile ? MIN(full.width, full.height) / 2 : RoundCCRadius(full);
+    CGFloat stock = container.layer.cornerRadius;
+    CGFloat r = DesiredCCRadius(container, -1);
+    // Expanded modules (other than sliders) keep iOS's own shapes: their menus
+    // and calculator rows run to the edges. Their sliders are still capsules.
+    if (r < 0) { (void)stock; RoundSliders(container, 6); SquareSliderFillClips(container, full.height, 10); return; }
     if (r <= 0) return;
     if (RadiusDiffers(container, r)) SetContinuousRadius(container, r);
     RoundFullSize(container, full, r, 10);
@@ -1064,6 +1071,22 @@ static void DebugScan(void) {
 %end
 %end
 
+%group CCRadius
+%hook CCUIContentModuleContentContainerView
+// Control Center sets a tile's corner radius when it lays out the grid and when
+// it expands or collapses a module (inside the animation). Give it the iOS
+// 27-style value right there, so it animates straight between the right shapes
+// instead of showing its own shape and snapping at the end.
+- (void)_setContinuousCornerRadius:(CGFloat)radius {
+    if (gEnabled && gRoundCC) {
+        CGFloat r = DesiredCCRadius(self, -1);
+        if (r > 0) radius = r;
+    }
+    %orig(radius);
+}
+%end
+%end
+
 %group ControlCenter
 
 %hook CCUIContentModuleContentContainerView
@@ -1296,6 +1319,7 @@ static void HookIcons(void) {
                 dlopen("/System/Library/PrivateFrameworks/ControlCenterUI.framework/ControlCenterUI", RTLD_LAZY);
             gCCContainerClass = objc_getClass("CCUIContentModuleContentContainerView");
             if (gCCContainerClass) %init(ControlCenter);
+            if (gCCContainerClass && class_getInstanceMethod(gCCContainerClass, NSSelectorFromString(@"_setContinuousCornerRadius:"))) %init(CCRadius);
             if (objc_getClass("_CCUIBaseSliderContentView")) %init(CCSliders);
             if (objc_getClass("CCUIButtonModuleView") && class_getInstanceMethod(objc_getClass("CCUIButtonModuleView"), @selector(setSelected:))) %init(CCButtons);
             HookIcons();
