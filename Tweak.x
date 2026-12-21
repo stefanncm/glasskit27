@@ -41,7 +41,7 @@ static BOOL  gRoundCC = YES;
 static float gTodayBlur = 1, gLibraryBlur = 1;   // blur behind the widgets page / App Library, 0..1
 static int   gHomePage = 0;                      // 1 = widgets page on screen, 2 = App Library         // iOS 26/27-style round Control Center modules
 static BOOL  gDebug = NO;            // save menu / Control Center structure to a file
-static int   gDebugMenus = 0, gDebugSliders = 0;
+static int   gDebugMenus = 0, gDebugSliders = 0, gDebugPages = 0;
 static NSMutableSet *gDebugSeen;
 
 static NSDictionary *TintColors(void) {
@@ -99,7 +99,7 @@ static void LoadPrefs(void) {
     gIconGlass = PBool(p, @"iconGlass", YES);
     BOOL debugWasOn = gDebug;
     gDebug     = PBool(p, @"debug", NO);
-    if (gDebug && !debugWasOn) { gDebugMenus = 0; gDebugSliders = 0; [gDebugSeen removeAllObjects]; }
+    if (gDebug && !debugWasOn) { gDebugMenus = 0; gDebugSliders = 0; gDebugPages = 0; [gDebugSeen removeAllObjects]; }
     // Tint colour: a hex colour from the colour picker ("#RRGGBB"), or one of the
     // named colours of versions before 1.0.27.
     NSString *hex = [p[@"tintColor"] isKindOfClass:NSString.class] ? p[@"tintColor"] : nil;
@@ -1004,9 +1004,58 @@ static void CollectViews(UIView *v, BOOL (^match)(UIView *), NSMutableArray *out
     for (UIView *s in v.subviews) CollectViews(s, match, out);
 }
 
+// Once the widgets page or the App Library has been open for a moment: every
+// window (hidden ones too: the wallpaper's may be hidden while a page covers it)
+// and every full-screen blur with its views and layers. Its own limit, so the
+// Control Center reports can't use it up.
+static void DebugHomePage(void) {
+    static int lastPage = 0, steady = 0;
+    if (gHomePage != lastPage) { lastPage = gHomePage; steady = 0; return; }
+    if (!gHomePage || ++steady != 3 || gDebugPages >= 4) return;
+    NSString *seenKey = [NSString stringWithFormat:@"home page %d blur %.2f", gHomePage, gHomePage == 1 ? gTodayBlur : gLibraryBlur];
+    if ([gDebugSeen containsObject:seenKey]) return;
+    [gDebugSeen addObject:seenKey];
+    gDebugPages++;
+    NSMutableOrderedSet *wins = [NSMutableOrderedSet orderedSetWithArray:AllWindows()];
+    SEL all = NSSelectorFromString(@"allWindowsIncludingInternalWindows:onlyVisibleWindows:");
+    if ([UIWindow respondsToSelector:all]) {
+        id list = ((id (*)(id, SEL, BOOL, BOOL))objc_msgSend)(UIWindow.class, all, YES, NO);
+        if ([list isKindOfClass:NSArray.class]) [wins addObjectsFromArray:list];
+    }
+    NSMutableString *out = [NSMutableString stringWithFormat:@"%@ open, blur slider %.0f%%. Windows:\n",
+        gHomePage == 1 ? @"widgets page" : @"App Library", (gHomePage == 1 ? gTodayBlur : gLibraryBlur) * 100];
+    for (UIWindow *w in wins) {
+        [out appendFormat:@"  %@ level=%.0f layer.hidden=%d opaque=%d bg=%@ | %@\n", DescribeView(w), w.windowLevel,
+            w.layer.hidden, w.opaque, w.backgroundColor, w.rootViewController ? NSStringFromClass(w.rootViewController.class) : @"-"];
+        for (UIView *c in w.subviews) [out appendFormat:@"      %@\n", DescribeView(c)];
+    }
+    CGSize scr = UIScreen.mainScreen.bounds.size;
+    int n = 0;
+    for (UIWindow *w in wins) {
+        if (w.hidden) continue;
+        NSMutableArray *blurs = [NSMutableArray array];
+        CollectViews(w, ^BOOL(UIView *x) { return IsMaterial(x) && x.bounds.size.width >= scr.width * 0.9 && x.bounds.size.height >= scr.height * 0.9; }, blurs);
+        for (UIView *b in blurs) {
+            if (++n > 3) break;
+            NSNumber *raw = objc_getAssociatedObject(b, &kRawWeightingKey);
+            [out appendFormat:@"full-screen blur in %@: kind %d, weighting given by iOS %@\n", NSStringFromClass(w.class), HomeBackdropKind(b), raw ?: @"?"];
+            UIView *root = b.superview ?: b;
+            if (root.superview) root = root.superview;
+            WriteDebug([NSString stringWithFormat:@"home page %d blur %d (%@)", gHomePage, n, NSStringFromClass(b.class)], root, b);
+        }
+    }
+    WriteDebug([NSString stringWithFormat:@"home page %d windows", gHomePage], [[UIView alloc] initWithFrame:CGRectZero], nil);
+    NSString *path = [[NSHomeDirectory() stringByAppendingPathComponent:@"Documents"] stringByAppendingPathComponent:@"GlassKit27-debug.txt"];
+    NSFileHandle *h = [NSFileHandle fileHandleForWritingAtPath:path];
+    [h seekToEndOfFile];
+    [h writeData:[out dataUsingEncoding:NSUTF8StringEncoding]];
+    [h closeFile];
+}
+
 static void DebugScan(void) {
     static __weak UIView *lastMenu;
     if (!gDebugSeen) gDebugSeen = [NSMutableSet set];
+    DebugHomePage();
     if (gDebugMenus >= 3 && gDebugSliders >= 8) return;
     for (UIWindow *w in AllWindows()) {
         if (w.hidden) continue;
