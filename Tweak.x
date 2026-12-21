@@ -41,6 +41,7 @@ static BOOL  gRoundCC = YES;
 static float gTodayBlur = 1, gLibraryBlur = 1;   // blur behind the widgets page / App Library, 0..1
 static int   gHomePage = 0;                      // 1 = widgets page on screen, 2 = App Library         // iOS 26/27-style round Control Center modules
 static BOOL  gDebug = NO;            // save menu / Control Center structure to a file
+static id    gWallpaperAssertion;    // keeps the wallpaper drawing behind a lighter App Library
 static int   gDebugMenus = 0, gDebugSliders = 0, gDebugPages = 0;
 static NSMutableSet *gDebugSeen;
 
@@ -1022,8 +1023,8 @@ static void DebugHomePage(void) {
         id list = ((id (*)(id, SEL, BOOL, BOOL))objc_msgSend)(UIWindow.class, all, YES, NO);
         if ([list isKindOfClass:NSArray.class]) [wins addObjectsFromArray:list];
     }
-    NSMutableString *out = [NSMutableString stringWithFormat:@"%@ open, blur slider %.0f%%. Windows:\n",
-        gHomePage == 1 ? @"widgets page" : @"App Library", (gHomePage == 1 ? gTodayBlur : gLibraryBlur) * 100];
+    NSMutableString *out = [NSMutableString stringWithFormat:@"%@ open, blur slider %.0f%%, wallpaper kept drawing: %@. Windows:\n",
+        gHomePage == 1 ? @"widgets page" : @"App Library", (gHomePage == 1 ? gTodayBlur : gLibraryBlur) * 100, gWallpaperAssertion ?: @"no"];
     for (UIWindow *w in wins) {
         [out appendFormat:@"  %@ level=%.0f layer.hidden=%d opaque=%d bg=%@ | %@\n", DescribeView(w), w.windowLevel,
             w.layer.hidden, w.opaque, w.backgroundColor, w.rootViewController ? NSStringFromClass(w.rootViewController.class) : @"-"];
@@ -1333,10 +1334,33 @@ static void DebugScan(void) {
 %end
 %end
 
+// iOS 17 lets the wallpaper stop drawing while the App Library covers it: its own
+// blur doesn't need the live wallpaper. With App Library Blur below 100% the
+// wallpaper shows through, so ask SpringBoard to keep it drawing while the App
+// Library is open, and let it go again afterwards.
+static void UpdateWallpaperRequirement(void) {
+    BOOL want = gEnabled && gHomePage == 2 && gLibraryBlur < 0.99f;
+    if (want == (gWallpaperAssertion != nil)) return;
+    if (!want) {
+        if ([gWallpaperAssertion respondsToSelector:@selector(invalidate)]) [gWallpaperAssertion invalidate];
+        gWallpaperAssertion = nil;
+        return;
+    }
+    Class c = objc_getClass("SBWallpaperController");
+    id wc = [c respondsToSelector:@selector(sharedInstance)] ? ((id (*)(id, SEL))objc_msgSend)(c, @selector(sharedInstance)) : nil;
+    SEL req = NSSelectorFromString(@"requireWallpaperWithReason:");
+    if (![wc respondsToSelector:req]) return;
+    @try {
+        gWallpaperAssertion = ((id (*)(id, SEL, NSString *))objc_msgSend)(wc, req, @"GlassKit27 App Library blur");
+    } @catch (NSException *e) {
+        NSLog(@"[GlassKit27] requireWallpaperWithReason: failed: %@", e);
+    }
+}
+
 %group LibraryPage
 %hook SBHLibraryViewController
-- (void)viewWillAppear:(BOOL)animated { %orig; gHomePage = 2; RefreshAll(); }
-- (void)viewDidDisappear:(BOOL)animated { %orig; if (gHomePage == 2) gHomePage = 0; }
+- (void)viewWillAppear:(BOOL)animated { %orig; gHomePage = 2; UpdateWallpaperRequirement(); RefreshAll(); }
+- (void)viewDidDisappear:(BOOL)animated { %orig; if (gHomePage == 2) gHomePage = 0; UpdateWallpaperRequirement(); }
 %end
 %end
 
@@ -1575,6 +1599,7 @@ static void HookIcons(void) {
         int token;
         notify_register_dispatch(kChanged, &token, dispatch_get_main_queue(), ^(int t) {
             LoadPrefs();
+            UpdateWallpaperRequirement();
             RefreshAll();
         });
     }
