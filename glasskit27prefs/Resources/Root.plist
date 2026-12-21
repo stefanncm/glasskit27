@@ -8,17 +8,17 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>Lucent gives iOS 15 – 17 a Liquid Glass look.</string>
+			<string>GlassKit 27 gives iOS 15 – 17 a Liquid Glass look.</string>
 		</dict>
 		<dict>
 			<key>PostNotification</key>
-			<string>com.lucent.prefs/changed</string>
+			<string>com.stefanncm.glasskit27.prefs/changed</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
 			<true/>
 			<key>defaults</key>
-			<string>com.lucent.prefs</string>
+			<string>com.stefanncm.glasskit27.prefs</string>
 			<key>key</key>
 			<string>enabled</string>
 			<key>label</key>
@@ -34,13 +34,13 @@
 		</dict>
 		<dict>
 			<key>PostNotification</key>
-			<string>com.lucent.prefs/changed</string>
+			<string>com.stefanncm.glasskit27.prefs/changed</string>
 			<key>cell</key>
 			<string>PSSliderCell</string>
 			<key>default</key>
 			<integer>50</integer>
 			<key>defaults</key>
-			<string>com.lucent.prefs</string>
+			<string>com.stefanncm.glasskit27.prefs</string>
 			<key>key</key>
 			<string>glass</string>
 			<key>max</key>
@@ -60,13 +60,13 @@
 		</dict>
 		<dict>
 			<key>PostNotification</key>
-			<string>com.lucent.prefs/changed</string>
+			<string>com.stefanncm.glasskit27.prefs/changed</string>
 			<key>cell</key>
 			<string>PSSliderCell</string>
 			<key>default</key>
 			<integer>70</integer>
 			<key>defaults</key>
-			<string>com.lucent.prefs</string>
+			<string>com.stefanncm.glasskit27.prefs</string>
 			<key>key</key>
 			<string>highlights</string>
 			<key>max</key>
@@ -86,13 +86,13 @@
 		</dict>
 		<dict>
 			<key>PostNotification</key>
-			<string>com.lucent.prefs/changed</string>
+			<string>com.stefanncm.glasskit27.prefs/changed</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
 			<true/>
 			<key>defaults</key>
-			<string>com.lucent.prefs</string>
+			<string>com.stefanncm.glasskit27.prefs</string>
 			<key>key</key>
 			<string>dock</string>
 			<key>label</key>
@@ -100,13 +100,13 @@
 		</dict>
 		<dict>
 			<key>PostNotification</key>
-			<string>com.lucent.prefs/changed</string>
+			<string>com.stefanncm.glasskit27.prefs/changed</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
 			<true/>
 			<key>defaults</key>
-			<string>com.lucent.prefs</string>
+			<string>com.stefanncm.glasskit27.prefs</string>
 			<key>key</key>
 			<string>folders</string>
 			<key>label</key>
@@ -114,13 +114,13 @@
 		</dict>
 		<dict>
 			<key>PostNotification</key>
-			<string>com.lucent.prefs/changed</string>
+			<string>com.stefanncm.glasskit27.prefs/changed</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
 			<true/>
 			<key>defaults</key>
-			<string>com.lucent.prefs</string>
+			<string>com.stefanncm.glasskit27.prefs</string>
 			<key>key</key>
 			<string>controlCenter</string>
 			<key>label</key>
@@ -128,13 +128,13 @@
 		</dict>
 		<dict>
 			<key>PostNotification</key>
-			<string>com.lucent.prefs/changed</string>
+			<string>com.stefanncm.glasskit27.prefs/changed</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
 			<true/>
 			<key>defaults</key>
-			<string>com.lucent.prefs</string>
+			<string>com.stefanncm.glasskit27.prefs</string>
 			<key>key</key>
 			<string>notifications</string>
 			<key>label</key>
@@ -142,13 +142,13 @@
 		</dict>
 		<dict>
 			<key>PostNotification</key>
-			<string>com.lucent.prefs/changed</string>
+			<string>com.stefanncm.glasskit27.prefs/changed</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
 			<true/>
 			<key>defaults</key>
-			<string>com.lucent.prefs</string>
+			<string>com.stefanncm.glasskit27.prefs</string>
 			<key>key</key>
 			<string>widgets</string>
 			<key>label</key>
@@ -156,13 +156,13 @@
 		</dict>
 		<dict>
 			<key>PostNotification</key>
-			<string>com.lucent.prefs/changed</string>
+			<string>com.stefanncm.glasskit27.prefs/changed</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
 			<true/>
 			<key>defaults</key>
-			<string>com.lucent.prefs</string>
+			<string>com.stefanncm.glasskit27.prefs</string>
 			<key>key</key>
 			<string>menus</string>
 			<key>label</key>
@@ -170,13 +170,13 @@
 		</dict>
 		<dict>
 			<key>PostNotification</key>
-			<string>com.lucent.prefs/changed</string>
+			<string>com.stefanncm.glasskit27.prefs/changed</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
 			<true/>
 			<key>defaults</key>
-			<string>com.lucent.prefs</string>
+			<string>com.stefanncm.glasskit27.prefs</string>
 			<key>key</key>
 			<string>otherPanels</string>
 			<key>label</key>
@@ -184,13 +184,13 @@
 		</dict>
 		<dict>
 			<key>PostNotification</key>
-			<string>com.lucent.prefs/changed</string>
+			<string>com.stefanncm.glasskit27.prefs/changed</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
 			<true/>
 			<key>defaults</key>
-			<string>com.lucent.prefs</string>
+			<string>com.stefanncm.glasskit27.prefs</string>
 			<key>key</key>
 			<string>apps</string>
 			<key>label</key>
@@ -206,13 +206,13 @@
 		</dict>
 		<dict>
 			<key>PostNotification</key>
-			<string>com.lucent.prefs/changed</string>
+			<string>com.stefanncm.glasskit27.prefs/changed</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
 			<true/>
 			<key>defaults</key>
-			<string>com.lucent.prefs</string>
+			<string>com.stefanncm.glasskit27.prefs</string>
 			<key>key</key>
 			<string>roundCC</string>
 			<key>label</key>
@@ -228,13 +228,13 @@
 		</dict>
 		<dict>
 			<key>PostNotification</key>
-			<string>com.lucent.prefs/changed</string>
+			<string>com.stefanncm.glasskit27.prefs/changed</string>
 			<key>cell</key>
 			<string>PSSliderCell</string>
 			<key>default</key>
 			<integer>100</integer>
 			<key>defaults</key>
-			<string>com.lucent.prefs</string>
+			<string>com.stefanncm.glasskit27.prefs</string>
 			<key>key</key>
 			<string>todayBlur</string>
 			<key>max</key>
@@ -254,13 +254,13 @@
 		</dict>
 		<dict>
 			<key>PostNotification</key>
-			<string>com.lucent.prefs/changed</string>
+			<string>com.stefanncm.glasskit27.prefs/changed</string>
 			<key>cell</key>
 			<string>PSSliderCell</string>
 			<key>default</key>
 			<integer>100</integer>
 			<key>defaults</key>
-			<string>com.lucent.prefs</string>
+			<string>com.stefanncm.glasskit27.prefs</string>
 			<key>key</key>
 			<string>libraryBlur</string>
 			<key>max</key>
@@ -280,13 +280,13 @@
 		</dict>
 		<dict>
 			<key>PostNotification</key>
-			<string>com.lucent.prefs/changed</string>
+			<string>com.stefanncm.glasskit27.prefs/changed</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
 			<true/>
 			<key>defaults</key>
-			<string>com.lucent.prefs</string>
+			<string>com.stefanncm.glasskit27.prefs</string>
 			<key>key</key>
 			<string>icons</string>
 			<key>label</key>
@@ -294,13 +294,13 @@
 		</dict>
 		<dict>
 			<key>PostNotification</key>
-			<string>com.lucent.prefs/changed</string>
+			<string>com.stefanncm.glasskit27.prefs/changed</string>
 			<key>cell</key>
 			<string>PSLinkListCell</string>
 			<key>default</key>
 			<integer>0</integer>
 			<key>defaults</key>
-			<string>com.lucent.prefs</string>
+			<string>com.stefanncm.glasskit27.prefs</string>
 			<key>detail</key>
 			<string>PSListItemsController</string>
 			<key>key</key>
@@ -336,13 +336,13 @@
 		</dict>
 		<dict>
 			<key>PostNotification</key>
-			<string>com.lucent.prefs/changed</string>
+			<string>com.stefanncm.glasskit27.prefs/changed</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
 			<true/>
 			<key>defaults</key>
-			<string>com.lucent.prefs</string>
+			<string>com.stefanncm.glasskit27.prefs</string>
 			<key>key</key>
 			<string>iconGlass</string>
 			<key>label</key>
@@ -352,19 +352,19 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>While on, Lucent saves how long-press menus and the Control Center sliders are built to /var/mobile/Documents/Lucent-debug.txt. Long-press an app icon, open Control Center, then turn this off and share the file (Filza). It stops by itself after 3 of each.</string>
+			<string>While on, GlassKit 27 saves how long-press menus and the Control Center sliders are built to /var/mobile/Documents/GlassKit27-debug.txt. Long-press an app icon, open Control Center, then turn this off and share the file (Filza). It stops by itself after 3 of each.</string>
 			<key>label</key>
 			<string>Troubleshooting</string>
 		</dict>
 		<dict>
 			<key>PostNotification</key>
-			<string>com.lucent.prefs/changed</string>
+			<string>com.stefanncm.glasskit27.prefs/changed</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
 			<false/>
 			<key>defaults</key>
-			<string>com.lucent.prefs</string>
+			<string>com.stefanncm.glasskit27.prefs</string>
 			<key>key</key>
 			<string>debug</string>
 			<key>label</key>
@@ -372,6 +372,6 @@
 		</dict>
 	</array>
 	<key>title</key>
-	<string>Lucent</string>
+	<string>GlassKit 27</string>
 </dict>
 </plist>

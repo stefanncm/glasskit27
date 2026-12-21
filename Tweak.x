@@ -1,4 +1,4 @@
-// Lucent: a Liquid Glass look for iOS 15 - 17 (Dopamine rootless / roothide).
+// GlassKit 27: a Liquid Glass look for iOS 15 - 17 (Dopamine rootless / roothide).
 //
 //  - App icons: every app's icon is restyled on the device (Default with a glass
 //    edge, Dark, Clear light/dark, Tinted light/dark), like iOS 26/27's icon
@@ -21,8 +21,8 @@
 #import <dlfcn.h>
 #import "LGIconStyler.h"
 
-#define kDomain  @"com.lucent.prefs"
-#define kChanged "com.lucent.prefs/changed"
+#define kDomain  @"com.stefanncm.glasskit27.prefs"
+#define kChanged "com.stefanncm.glasskit27.prefs/changed"
 
 // ---------------------------------------------------------------- settings ---
 
@@ -54,7 +54,30 @@ static NSDictionary *TintColors(void) {
 static BOOL PBool(NSDictionary *p, NSString *k, BOOL d) { id v = p[k]; return [v respondsToSelector:@selector(boolValue)] ? [v boolValue] : d; }
 static float PFloat(NSDictionary *p, NSString *k, float d) { id v = p[k]; return [v respondsToSelector:@selector(floatValue)] ? [v floatValue] : d; }
 
+// Settings saved under the tweak's old name (Lucent) are copied over once, the first
+// time the new settings are empty, so an update keeps the user's choices.
+static void MigrateOldSettings(void) {
+    CFStringRef newDomain = (__bridge CFStringRef)kDomain;
+    CFArrayRef have = CFPreferencesCopyKeyList(newDomain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    BOOL empty = !have || CFArrayGetCount(have) == 0;
+    if (have) CFRelease(have);
+    if (!empty) return;
+    CFStringRef oldDomain = CFSTR("com.lucent.prefs");
+    CFArrayRef keys = CFPreferencesCopyKeyList(oldDomain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    if (!keys) return;
+    if (CFArrayGetCount(keys) > 0) {
+        CFDictionaryRef old = CFPreferencesCopyMultiple(keys, oldDomain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+        if (old) {
+            CFPreferencesSetMultiple(old, NULL, newDomain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+            CFPreferencesSynchronize(newDomain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+            CFRelease(old);
+        }
+    }
+    CFRelease(keys);
+}
+
 static void LoadPrefs(void) {
+    static dispatch_once_t once; dispatch_once(&once, ^{ MigrateOldSettings(); });
     NSDictionary *p = [[[NSUserDefaults alloc] initWithSuiteName:kDomain] dictionaryRepresentation] ?: @{};
     gEnabled    = PBool(p, @"enabled", YES);
     gGlass      = fminf(fmaxf(PFloat(p, @"glass", 50) / 100.f, 0), 1);
@@ -112,7 +135,7 @@ static char kRawWeightingKey;
 
 // ------------------------------------------------------------- glass decor ---
 
-// Lucent's glass layers never take part in hit testing. Some widgets (iOS 17
+// GlassKit 27's glass layers never take part in hit testing. Some widgets (iOS 17
 // interactive widgets) find the tapped element by asking the layers under the
 // finger; a glass layer on top must not answer instead of the widget.
 @interface LGPassLayer : CALayer
@@ -192,13 +215,13 @@ static BOOL ShapeIsAnimating(CALayer *l) {
 static void ApplyDecor(UIView *owner, const void *key, CALayer *host, CGRect frame, CGFloat radius,
                        CALayer *below, CALayer *above, BOOL overContent) {
     CALayer *decor = objc_getAssociatedObject(owner, key);
-    if (decor && ![decor.name isEqualToString:@"LucentGlass"]) {   // was drawn along an outline before
+    if (decor && ![decor.name isEqualToString:@"GK27Glass"]) {   // was drawn along an outline before
         [decor removeFromSuperlayer]; decor = nil;
     }
     CALayer *tint, *rimMask; CAGradientLayer *sheen, *rimLayer;
     if (!decor) {
         decor = [LGPassLayer layer];
-        decor.name = @"LucentGlass";
+        decor.name = @"GK27Glass";
         decor.allowsGroupOpacity = NO;
         tint = [CALayer layer];
         sheen = [CAGradientLayer layer];
@@ -281,11 +304,11 @@ static void ApplyDecor(UIView *owner, const void *key, CALayer *host, CGRect fra
 // light and a faint sheen only: it is drawn over the menu's rows.
 static void ApplyPathDecor(UIView *owner, const void *key, CALayer *host, CGRect frame, CGPathRef path, CALayer *above) {
     CALayer *decor = objc_getAssociatedObject(owner, key);
-    if (decor && ![decor.name isEqualToString:@"LucentGlassPath"]) { [decor removeFromSuperlayer]; decor = nil; }
+    if (decor && ![decor.name isEqualToString:@"GK27GlassPath"]) { [decor removeFromSuperlayer]; decor = nil; }
     CAGradientLayer *sheen, *rim; CAShapeLayer *fillMask, *strokeMask;
     if (!decor) {
         decor = [LGPassLayer layer];
-        decor.name = @"LucentGlassPath";
+        decor.name = @"GK27GlassPath";
         sheen = [CAGradientLayer layer]; rim = [CAGradientLayer layer];
         fillMask = [CAShapeLayer layer]; strokeMask = [CAShapeLayer layer];
         fillMask.fillColor = UIColor.blackColor.CGColor;
@@ -668,11 +691,11 @@ static UIView *DockBackground(UIView *dock) {
 }
 
 // The dock is built from more than one background layer (frosted views of
-// slightly different frames). With glass on, Lucent keeps exactly one: the
+// slightly different frames). With glass on, GlassKit 27 keeps exactly one: the
 // largest material gets the glass, and the dock's other background layers are
 // hidden with an empty mask (not alpha or hidden, which SpringBoard animates).
 static char kDockHiddenKey;
-static CALayer *EmptyMask(void) { CALayer *m = [CALayer layer]; m.name = @"LucentHide"; return m; }
+static CALayer *EmptyMask(void) { CALayer *m = [CALayer layer]; m.name = @"GK27Hide"; return m; }
 
 static void CollectDockBackgrounds(UIView *v, int depth, NSMutableArray *out) {
     for (UIView *s in v.subviews) {
@@ -687,7 +710,7 @@ static void CollectDockBackgrounds(UIView *v, int depth, NSMutableArray *out) {
 
 static void RestoreDockBackgrounds(UIView *dock) {
     NSHashTable *hidden = objc_getAssociatedObject(dock, &kDockHiddenKey);
-    for (UIView *v in hidden.allObjects) if ([v.layer.mask.name isEqualToString:@"LucentHide"]) v.layer.mask = nil;
+    for (UIView *v in hidden.allObjects) if ([v.layer.mask.name isEqualToString:@"GK27Hide"]) v.layer.mask = nil;
     objc_setAssociatedObject(dock, &kDockHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
@@ -710,7 +733,7 @@ static void DecorateDock(UIView *dock) {
     }
     // The kept one must not be masked by an earlier pass.
     for (UIView *v = bg; v && v != dock; v = v.superview)
-        if ([v.layer.mask.name isEqualToString:@"LucentHide"]) v.layer.mask = nil;
+        if ([v.layer.mask.name isEqualToString:@"GK27Hide"]) v.layer.mask = nil;
 
     // Rounded (floating dock on Face ID iPhones) or square (full width).
     CGFloat radius = CornerRadiusFor(bg);
@@ -882,7 +905,7 @@ static void RefreshAll(void) {
 
 // With "Save Menu Structure" on, SpringBoard writes how a long-press menu and the
 // Control Center sliders are built (views, layers, rounding, masks, effects) to
-// /var/mobile/Documents/Lucent-debug.txt. At most 3 of each, then it stops.
+// /var/mobile/Documents/GlassKit27-debug.txt. At most 3 of each, then it stops.
 static NSString *DescribeView(UIView *v) {
     NSMutableString *d = [NSMutableString stringWithFormat:@"%@ frame=%@ alpha=%.2f%@%@",
         NSStringFromClass(v.class), NSStringFromCGRect(v.frame), v.alpha, v.hidden ? @" HIDDEN" : @"",
@@ -959,13 +982,13 @@ static void WriteDebug(NSString *title, UIView *root, UIView *focus) {
     DumpLayers(root.layer, 0, 20, out);
     NSString *dir = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents"];
     [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
-    NSString *path = [dir stringByAppendingPathComponent:@"Lucent-debug.txt"];
+    NSString *path = [dir stringByAppendingPathComponent:@"GlassKit27-debug.txt"];
     NSFileHandle *h = [NSFileHandle fileHandleForWritingAtPath:path];
     if (!h) { [[NSData data] writeToFile:path atomically:YES]; h = [NSFileHandle fileHandleForWritingAtPath:path]; }
     [h seekToEndOfFile];
     [h writeData:[out dataUsingEncoding:NSUTF8StringEncoding]];
     [h closeFile];
-    NSLog(@"[Lucent] wrote %@ to %@", title, path);
+    NSLog(@"[GlassKit27] wrote %@ to %@", title, path);
 }
 
 static UIView *FindView(UIView *v, BOOL (^match)(UIView *)) {
@@ -1414,7 +1437,7 @@ static void HookGenerateIconImage(Class cls) {
 
     const char *types = method_getTypeEncoding(m);
     if (!types || types[0] != '@' || !strstr(types, "={CGSize=dd}dd}")) {
-        NSLog(@"[Lucent] %@ generateIconImageWithInfo: has an unexpected signature (%s); icons left alone", cls, types);
+        NSLog(@"[GlassKit27] %@ generateIconImageWithInfo: has an unexpected signature (%s); icons left alone", cls, types);
         return;
     }
     __block LGGenerateFn orig = NULL;
@@ -1456,7 +1479,7 @@ static void HookIcons(void) {
         // restart SpringBoard, but SpringBoard can restart itself.
         if (gIsSpringBoard) {
             int respringToken;
-            notify_register_dispatch("com.lucent.respring", &respringToken, dispatch_get_main_queue(), ^(int t) {
+            notify_register_dispatch("com.stefanncm.glasskit27.respring", &respringToken, dispatch_get_main_queue(), ^(int t) {
                 UIApplication *app = UIApplication.sharedApplication;
                 SEL relaunch = NSSelectorFromString(@"_relaunchSpringBoardNow");
                 if ([app respondsToSelector:relaunch]) { ((void (*)(id, SEL))objc_msgSend)(app, relaunch); return; }

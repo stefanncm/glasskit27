@@ -3,12 +3,12 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key><string>English</string>
-	<key>CFBundleExecutable</key><string>LucentPrefs</string>
-	<key>CFBundleIdentifier</key><string>com.lucent.prefs.bundle</string>
+	<key>CFBundleExecutable</key><string>GlassKit27Prefs</string>
+	<key>CFBundleIdentifier</key><string>com.stefanncm.glasskit27.prefsbundle</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundlePackageType</key><string>BNDL</string>
-	<key>CFBundleShortVersionString</key><string>1.0.29</string>
+	<key>CFBundleShortVersionString</key><string>1.1.0</string>
 	<key>CFBundleVersion</key><string>1.0</string>
-	<key>NSPrincipalClass</key><string>LCRootListController</string>
+	<key>NSPrincipalClass</key><string>GKRootListController</string>
 </dict>
 </plist>

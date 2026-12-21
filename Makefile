@@ -8,12 +8,12 @@ THEOS_PACKAGE_SCHEME ?= rootless
 
 include $(THEOS)/makefiles/common.mk
 
-TWEAK_NAME = Lucent
-Lucent_FILES = Tweak.x LGIconStyler.c
-Lucent_CFLAGS = -fobjc-arc -O2
-Lucent_FRAMEWORKS = UIKit QuartzCore CoreGraphics
+TWEAK_NAME = GlassKit27
+GlassKit27_FILES = Tweak.x LGIconStyler.c
+GlassKit27_CFLAGS = -fobjc-arc -O2
+GlassKit27_FRAMEWORKS = UIKit QuartzCore CoreGraphics
 
 include $(THEOS_MAKE_PATH)/tweak.mk
 
-SUBPROJECTS += lucentprefs
+SUBPROJECTS += glasskit27prefs
 include $(THEOS_MAKE_PATH)/aggregate.mk

@@ -3,21 +3,44 @@
 #import <UIKit/UIKit.h>
 #import <notify.h>
 
-#define kDomain @"com.lucent.prefs"
+#define kDomain @"com.stefanncm.glasskit27.prefs"
 
-@interface LCRootListController : PSListController <UIColorPickerViewControllerDelegate>
+@interface GKRootListController : PSListController <UIColorPickerViewControllerDelegate>
 @end
 
-@implementation LCRootListController
+// Settings saved under the tweak's old name (Lucent) are copied over once, the first
+// time the new settings are empty, so an update keeps the user's choices.
+static void MigrateOldSettings(void) {
+    CFStringRef newDomain = (__bridge CFStringRef)kDomain;
+    CFArrayRef have = CFPreferencesCopyKeyList(newDomain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    BOOL empty = !have || CFArrayGetCount(have) == 0;
+    if (have) CFRelease(have);
+    if (!empty) return;
+    CFStringRef oldDomain = CFSTR("com.lucent.prefs");
+    CFArrayRef keys = CFPreferencesCopyKeyList(oldDomain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    if (!keys) return;
+    if (CFArrayGetCount(keys) > 0) {
+        CFDictionaryRef old = CFPreferencesCopyMultiple(keys, oldDomain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+        if (old) {
+            CFPreferencesSetMultiple(old, NULL, newDomain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+            CFPreferencesSynchronize(newDomain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+            CFRelease(old);
+        }
+    }
+    CFRelease(keys);
+}
+
+@implementation GKRootListController
 
 - (NSArray *)specifiers {
+    static dispatch_once_t once; dispatch_once(&once, ^{ MigrateOldSettings(); });
     if (!_specifiers) _specifiers = [self loadSpecifiersFromPlistName:@"Root" target:self];
     return _specifiers;
 }
 
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
-    notify_post("com.lucent.prefs/changed");
+    notify_post("com.stefanncm.glasskit27.prefs/changed");
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -28,10 +51,10 @@
 }
 
 // Icon styles are applied when SpringBoard draws icons, so they need a respring.
-// Settings may not restart SpringBoard itself: Lucent in SpringBoard does it.
+// Settings may not restart SpringBoard itself: GlassKit 27 in SpringBoard does it.
 - (void)respring {
-    notify_post("com.lucent.prefs/changed");
-    notify_post("com.lucent.respring");
+    notify_post("com.stefanncm.glasskit27.prefs/changed");
+    notify_post("com.stefanncm.glasskit27.respring");
 }
 
 // ---------------------------------------------------------- tint colour ---
@@ -70,7 +93,7 @@ static UIColor *NamedTint(NSString *name) {
     r = MIN(MAX(r, 0), 1); g = MIN(MAX(g, 0), 1); b = MIN(MAX(b, 0), 1);
     NSString *hex = [NSString stringWithFormat:@"#%02X%02X%02X", (int)lround(r * 255), (int)lround(g * 255), (int)lround(b * 255)];
     [[[NSUserDefaults alloc] initWithSuiteName:kDomain] setObject:hex forKey:@"tintColor"];
-    notify_post("com.lucent.prefs/changed");
+    notify_post("com.stefanncm.glasskit27.prefs/changed");
     [self reloadSpecifiers];
 }
 

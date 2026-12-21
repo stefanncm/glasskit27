@@ -5,17 +5,17 @@
 	<key>entry</key>
 	<dict>
 		<key>bundle</key>
-		<string>LucentPrefs</string>
+		<string>GlassKit27Prefs</string>
 		<key>cell</key>
 		<string>PSLinkCell</string>
 		<key>detail</key>
-		<string>LCRootListController</string>
+		<string>GKRootListController</string>
 		<key>icon</key>
 		<string>icon.png</string>
 		<key>isController</key>
 		<true/>
 		<key>label</key>
-		<string>Lucent</string>
+		<string>GlassKit 27</string>
 	</dict>
 </dict>
 </plist>
