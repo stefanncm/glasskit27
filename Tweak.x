@@ -37,7 +37,9 @@ static float gTint[3] = { 0.25f, 0.55f, 1.0f };
 static BOOL  gIconGlass = YES;       // glass edge on icons
 static BOOL  gIconsOn = YES;
 static BOOL  gIsSpringBoard = NO;
-static BOOL  gRoundCC = YES;         // iOS 26/27-style round Control Center modules
+static BOOL  gRoundCC = YES;
+static float gTodayBlur = 1, gLibraryBlur = 1;   // blur behind the widgets page / App Library, 0..1
+static int   gHomePage = 0;                      // 1 = widgets page on screen, 2 = App Library         // iOS 26/27-style round Control Center modules
 static BOOL  gDebug = NO;            // save menu / Control Center structure to a file
 static int   gDebugMenus = 0, gDebugSliders = 0;
 static NSMutableSet *gDebugSeen;
@@ -65,6 +67,8 @@ static void LoadPrefs(void) {
     gAreaOn[LGAreaMenu]   = PBool(p, @"menus", YES);
     gAreaOn[LGAreaOther]  = PBool(p, @"otherPanels", YES);
     gRoundCC = PBool(p, @"roundCC", YES);
+    gTodayBlur   = fminf(fmaxf(PFloat(p, @"todayBlur", 100) / 100.f, 0), 1);
+    gLibraryBlur = fminf(fmaxf(PFloat(p, @"libraryBlur", 100) / 100.f, 0), 1);
     gAreaOn[LGAreaApp]    = PBool(p, @"apps", YES);
     gIconsOn   = PBool(p, @"icons", YES);
     gIconStyle = (int)PFloat(p, @"iconStyle", LG_DEFAULT);
@@ -84,6 +88,27 @@ static void LoadPrefs(void) {
         for (int i = 0; i < 3; i++) gTint[i] = [t[i] floatValue];
     }
 }
+
+// The full-screen blur behind the widgets page (Today view) or the App Library:
+// 1 / 2, else 0. Recognised by the views it sits in, or, for a blur the two
+// pages share, by which page is on screen.
+static int HomeBackdropKind(UIView *v) {
+    if (!gIsSpringBoard) return 0;
+    CGSize screen = UIScreen.mainScreen.bounds.size;
+    if (v.bounds.size.width < screen.width * 0.9 || v.bounds.size.height < screen.height * 0.9) return 0;
+    int depth = 0;
+    BOOL homeScreen = NO;
+    for (UIView *s = v.superview; s && depth < 16; s = s.superview, depth++) {
+        NSString *n = NSStringFromClass(s.class);
+        if ([n containsString:@"Today"]) return 1;
+        if ([n containsString:@"Library"]) return 2;
+        if ([n containsString:@"HomeScreen"] || [n containsString:@"RootFolder"] || [n containsString:@"IconList"]) homeScreen = YES;
+        if ([n containsString:@"ControlCenter"] || [n containsString:@"CoverSheet"] || ([n containsString:@"Folder"] && ![n containsString:@"RootFolder"])) return 0;
+    }
+    return homeScreen ? gHomePage : 0;
+}
+
+static char kRawWeightingKey;
 
 // ------------------------------------------------------------- glass decor ---
 
@@ -828,6 +853,9 @@ static void Refresh(UIView *v) {
     for (UIView *s in v.subviews) Refresh(s);
     NSString *n = NSStringFromClass(v.class);
     if (IsMaterial(v) || [n containsString:@"DockView"] || [n isEqualToString:@"SBIconView"] || [n hasPrefix:@"CCUIContentModule"]) [v setNeedsLayout];
+    // Blur strength changes (widgets page / App Library sliders) apply right away.
+    NSNumber *raw = objc_getAssociatedObject(v, &kRawWeightingKey);
+    if (raw && [v respondsToSelector:@selector(setWeighting:)]) ((void (*)(id, SEL, double))objc_msgSend)(v, @selector(setWeighting:), raw.doubleValue);
 }
 
 // Every window of the app: scene windows plus the app's own list (SpringBoard
@@ -967,6 +995,20 @@ static void DebugScan(void) {
             }
         }
         if (gDebugSliders < 8) {
+            // Full-screen blurs (behind the widgets page and the App Library).
+            NSMutableArray *blurs = [NSMutableArray array];
+            CGSize scr = UIScreen.mainScreen.bounds.size;
+            CollectViews(w, ^BOOL(UIView *x) { return IsMaterial(x) && x.bounds.size.width >= scr.width * 0.9 && x.bounds.size.height >= scr.height * 0.9; }, blurs);
+            for (UIView *b in blurs) {
+                NSMutableString *chain = [NSMutableString string];
+                int d = 0;
+                for (UIView *a = b; a && d < 6; a = a.superview, d++) [chain appendFormat:@"%@<", NSStringFromClass(a.class)];
+                NSString *keyStr = [NSString stringWithFormat:@"blur %@ page %d", chain, gHomePage];
+                if ([gDebugSeen containsObject:keyStr] || gDebugSliders >= 8) continue;
+                [gDebugSeen addObject:keyStr];
+                NSNumber *raw = objc_getAssociatedObject(b, &kRawWeightingKey);
+                WriteDebug([NSString stringWithFormat:@"full-screen blur %d (page %d, kind %d, weighting %@): %@", ++gDebugSliders, gHomePage, HomeBackdropKind(b), raw ?: @"?", chain], b.superview ?: b, b);
+            }
             // Small tiles whose full-size layers don't match the tile's outline
             // (for example the Screen Recording button's "on" background).
             NSMutableArray *tiles = [NSMutableArray array];
@@ -1037,6 +1079,10 @@ static void DebugScan(void) {
 @end
 @interface SBIconView : UIView
 @end
+@interface SBTodayViewController : UIViewController
+@end
+@interface SBHLibraryViewController : UIViewController
+@end
 @interface CCUIContentModuleContentContainerView : UIView
 @end
 @interface _CCUIBaseSliderContentView : UIView
@@ -1075,6 +1121,10 @@ static void DebugScan(void) {
 // More Clear: scale down how strong the system material is drawn. Scaling (not
 // replacing) keeps SpringBoard's own fade-in animations working.
 - (void)setWeighting:(double)weighting {
+    objc_setAssociatedObject(self, &kRawWeightingKey, @(weighting), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    int page = gEnabled ? HomeBackdropKind(self) : 0;
+    if (page == 1) { %orig(weighting * gTodayBlur); return; }
+    if (page == 2) { %orig(weighting * gLibraryBlur); return; }
     if (gEnabled && gGlass < 0.5f) {
         NSNumber *a = objc_getAssociatedObject(self, &kAreaKey);
         int area = a ? a.intValue : (self.window ? AreaForView(self) : LGAreaUnknown);
@@ -1198,6 +1248,20 @@ static void DebugScan(void) {
 
 %end
 
+%end
+
+%group TodayPage
+%hook SBTodayViewController
+- (void)viewWillAppear:(BOOL)animated { %orig; gHomePage = 1; RefreshAll(); }
+- (void)viewDidDisappear:(BOOL)animated { %orig; if (gHomePage == 1) gHomePage = 0; }
+%end
+%end
+
+%group LibraryPage
+%hook SBHLibraryViewController
+- (void)viewWillAppear:(BOOL)animated { %orig; gHomePage = 2; RefreshAll(); }
+- (void)viewDidDisappear:(BOOL)animated { %orig; if (gHomePage == 2) gHomePage = 0; }
+%end
 %end
 
 %group Widgets
@@ -1409,6 +1473,8 @@ static void HookIcons(void) {
             if (objc_getClass("SBWallpaperEffectView")) %init(SBWallpaperEffect);
             if (objc_getClass("SBDockView")) %init(Dock);
             if (objc_getClass("SBIconView")) %init(Widgets);
+            if (objc_getClass("SBTodayViewController")) %init(TodayPage);
+            if (objc_getClass("SBHLibraryViewController")) %init(LibraryPage);
             // Control Center's UI may load later than SpringBoard's own classes.
             if (!objc_getClass("CCUIContentModuleContentContainerView"))
                 dlopen("/System/Library/PrivateFrameworks/ControlCenterUI.framework/ControlCenterUI", RTLD_LAZY);

@@ -33,6 +33,9 @@ or they conflict.
 - middle = **Default**
 - right = **More Tinted**: a frosted light (or dark, in Dark Mode) layer is added
 
+**Widgets Page Blur** and **App Library Blur** sliders set how strongly the wallpaper
+is blurred behind those two pages (right = iOS's normal blur).
+
 The **Highlights** slider sets how strong the glass edges and sheen are.
 
 ### Every app icon, in iOS 27's icon styles

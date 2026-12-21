@@ -222,6 +222,58 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
+			<string>How strongly the wallpaper is blurred behind the widgets page (swipe right on the Home Screen). Right = iOS’s normal blur.</string>
+			<key>label</key>
+			<string>Widgets Page Blur</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.lucent.prefs/changed</string>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>default</key>
+			<integer>100</integer>
+			<key>defaults</key>
+			<string>com.lucent.prefs</string>
+			<key>key</key>
+			<string>todayBlur</string>
+			<key>max</key>
+			<integer>100</integer>
+			<key>min</key>
+			<integer>0</integer>
+			<key>showValue</key>
+			<false/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>How strongly the wallpaper is blurred behind the App Library. Right = iOS’s normal blur.</string>
+			<key>label</key>
+			<string>App Library Blur</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.lucent.prefs/changed</string>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>default</key>
+			<integer>100</integer>
+			<key>defaults</key>
+			<string>com.lucent.prefs</string>
+			<key>key</key>
+			<string>libraryBlur</string>
+			<key>max</key>
+			<integer>100</integer>
+			<key>min</key>
+			<integer>0</integer>
+			<key>showValue</key>
+			<false/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
 			<string>Every app’s icon is restyled, including App Store apps. Tint Colour (any colour, from the colour picker) is used by the Tinted styles. Tap Respring at the top right to apply icon changes.</string>
 			<key>label</key>
 			<string>App Icons</string>
