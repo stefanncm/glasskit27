@@ -17,7 +17,7 @@ left), a soft sheen at the top and an adjustable tint:
 - Folders
 - Control Center modules
 - Notifications and banners (Lock Screen, Notification Center)
-- Widgets (Home Screen and Today view)
+- Widgets (Home Screen and Today view) and the App Library's category boxes
 - Menus and quick actions (long-press on an icon)
 - Other panels
 - Optional: rounded menus, alerts and pop-ups **inside apps**

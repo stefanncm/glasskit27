@@ -805,7 +805,11 @@ static void RetryWidgetLater(UIView *iconView) {
 
 static void DecorateWidget(UIView *iconView) {
     id icon = [iconView respondsToSelector:@selector(icon)] ? [iconView performSelector:@selector(icon)] : nil;
-    BOOL isWidget = icon && [NSStringFromClass([icon class]) containsString:@"Widget"];
+    NSString *iconClass = icon ? NSStringFromClass([icon class]) : @"";
+    // Widgets, and the App Library's category boxes, which are large icons too
+    // (not frosted panels), so the panel glass never reaches them.
+    BOOL isWidget = icon && ([iconClass containsString:@"Widget"] || [iconClass containsString:@"Library"] ||
+                             [iconClass containsString:@"Pod"] || [iconClass containsString:@"Category"]);
     UIVisualEffectView *blur = objc_getAssociatedObject(iconView, &kWidgetBlurKey);
     UIView *content = objc_getAssociatedObject(iconView, &kWidgetContentKey);
     NSNumber *setAlpha = objc_getAssociatedObject(iconView, &kWidgetAlphaKey);
