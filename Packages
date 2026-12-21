@@ -34,3 +34,39 @@ Description: A Liquid Glass look for iOS 15 - 17.3.1: glass dock, folders, Contr
 Author: stefanncm
 Name: GlassKit 27
 
+Package: com.stefanncm.glasskit27
+Version: 1.1.1
+Architecture: iphoneos-arm64
+Maintainer: stefanncm
+Installed-Size: 504
+Depends: mobilesubstrate (>= 0.9.5000), preferenceloader, firmware (>= 15.0)
+Conflicts: com.lucent.glass
+Replaces: com.lucent.glass
+Filename: debs/GlassKit27_1.1.1_rootless_iphoneos-arm64.deb
+Size: 61134
+MD5sum: fd9ca6acbd75cd7e9c6991efcfb588e5
+SHA1: f4dad2799797480dd8514222aa81335c8ce4d804
+SHA256: 0ca1e992ebabf92c5e284428233a96a268e80bd3a929b51b69b23faf183dbd70
+Section: Themes
+Description: A Liquid Glass look for iOS 15 - 17.3.1: glass dock, folders, Control Center, notifications and menus with an iOS 27-style Liquid Glass slider, and every app icon restyled as Default, Dark, Clear or Tinted.
+Author: stefanncm
+Name: GlassKit 27
+
+Package: com.stefanncm.glasskit27
+Version: 1.1.1
+Architecture: iphoneos-arm64e
+Maintainer: stefanncm
+Installed-Size: 504
+Depends: mobilesubstrate (>= 0.9.5000), preferenceloader, firmware (>= 15.0)
+Conflicts: com.lucent.glass
+Replaces: com.lucent.glass
+Filename: debs/GlassKit27_1.1.1_roothide_iphoneos-arm64e.deb
+Size: 60966
+MD5sum: 04ba1f3f1921d8a6c41f8dc0916f8fce
+SHA1: e4d0a0b9f9bd594ad8bcb8cc4b3329979f8694c4
+SHA256: 13cdab26dfe926a6a0c7b64832f2b49b8f004549dfa32cc97871b9739d0fdf9f
+Section: Themes
+Description: A Liquid Glass look for iOS 15 - 17.3.1: glass dock, folders, Control Center, notifications and menus with an iOS 27-style Liquid Glass slider, and every app icon restyled as Default, Dark, Clear or Tinted.
+Author: stefanncm
+Name: GlassKit 27
+
