@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-15-intel   # Intel Macs: shorter queues than Apple Silicon; Xcode still builds new-ABI arm64e
+    runs-on: macos-latest
     strategy:
       matrix:
         scheme: [rootless, roothide]
