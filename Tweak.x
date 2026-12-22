@@ -46,6 +46,8 @@ static BOOL  gRoundCC = YES;
 static float gTodayBlur = 1, gLibraryBlur = 1;   // blur behind the widgets page / App Library, 0..1
 static int   gHomePage = 0;                      // 1 = widgets page on screen, 2 = App Library         // iOS 26/27-style round Control Center modules
 static BOOL  gDebug = NO;            // save menu / Control Center structure to a file
+static int   gIconCalls[2], gIconStyledCount;   // icon hook counters, for the diagnostic
+static NSMutableArray *gIconHookLog;
 static int   gDebugMenus = 0, gDebugSliders = 0, gDebugPages = 0;
 static NSMutableSet *gDebugSeen;
 
@@ -1059,9 +1061,35 @@ static void DebugHomePage(void) {
     [h closeFile];
 }
 
+static void DebugIcons(void) {
+    if ([gDebugSeen containsObject:@"icons"]) return;
+    [gDebugSeen addObject:@"icons"];
+    NSMutableString *out = [NSMutableString stringWithFormat:@"Icon hooks (%lu): %@\nCalls: generateIconImageWithInfo %d, iconImageWithInfo %d; images styled %d\nHome screen icons:\n",
+        (unsigned long)gIconHookLog.count, [gIconHookLog componentsJoinedByString:@"; "], gIconCalls[0], gIconCalls[1], gIconStyledCount];
+    Class iconViewClass = objc_getClass("SBIconView");
+    int n = 0;
+    for (UIWindow *w in AllWindows()) {
+        if (w.hidden || !iconViewClass) continue;
+        NSMutableArray *views = [NSMutableArray array];
+        CollectViews(w, ^BOOL(UIView *x) { return [x isKindOfClass:iconViewClass]; }, views);
+        for (UIView *v in views) {
+            if (++n > 16) break;
+            id icon = [v respondsToSelector:@selector(icon)] ? ((id (*)(id, SEL))objc_msgSend)(v, @selector(icon)) : nil;
+            [out appendFormat:@"  %@ icon=%@\n", NSStringFromClass(v.class), icon ? NSStringFromClass([icon class]) : @"-"];
+        }
+    }
+    WriteDebug(@"icons", [[UIView alloc] initWithFrame:CGRectZero], nil);
+    NSString *path = [[NSHomeDirectory() stringByAppendingPathComponent:@"Documents"] stringByAppendingPathComponent:@"GlassKit27-debug.txt"];
+    NSFileHandle *h = [NSFileHandle fileHandleForWritingAtPath:path];
+    [h seekToEndOfFile];
+    [h writeData:[out dataUsingEncoding:NSUTF8StringEncoding]];
+    [h closeFile];
+}
+
 static void DebugScan(void) {
     static __weak UIView *lastMenu;
     if (!gDebugSeen) gDebugSeen = [NSMutableSet set];
+    DebugIcons();
     DebugHomePage();
     if (gDebugMenus >= 3 && gDebugSliders >= 8) return;
     for (UIWindow *w in AllWindows()) {
@@ -1502,8 +1530,31 @@ static BOOL ShouldStyleIcon(id icon) {
     return ![n containsString:@"Folder"] && ![n containsString:@"Widget"];
 }
 
-static void HookGenerateIconImage(Class cls) {
-    SEL sel = NSSelectorFromString(@"generateIconImageWithInfo:");
+// An image is styled once. The styled copy is tagged, and remembered on the
+// original, so an image that iOS hands out again from its icon cache gets the
+// same styled copy back instead of being styled a second time.
+static char kStyledTagKey, kStyledCopyKey;
+
+static UIImage *StyledOnce(id icon, UIImage *img, CGFloat cornerRadius) {
+    if (!img || objc_getAssociatedObject(img, &kStyledTagKey)) return img;
+    UIImage *done = objc_getAssociatedObject(img, &kStyledCopyKey);
+    if (done) return done;
+    if (!ShouldStyleIcon(icon)) return img;
+    UIImage *styled = StyleIconImage(img, cornerRadius);
+    if (styled == img) return img;
+    objc_setAssociatedObject(styled, &kStyledTagKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(img, &kStyledCopyKey, styled, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    gIconStyledCount++;
+    return styled;
+}
+
+// Hooks one of the two icon image methods on a class that defines it:
+//   generateIconImageWithInfo: (draws an icon image; iOS 17 icons come from here)
+//   iconImageWithInfo:         (hands out an icon image, often from iOS's own cache;
+//                               iOS 16 app icons come from here)
+// Only the outermost call styles, so a method calling the other, or super, is fine.
+static void HookIconImageMethod(Class cls, NSString *name, int which) {
+    SEL sel = NSSelectorFromString(name);
     unsigned int count = 0;
     Method *list = class_copyMethodList(cls, &count);
     Method m = NULL;
@@ -1513,23 +1564,35 @@ static void HookGenerateIconImage(Class cls) {
 
     const char *types = method_getTypeEncoding(m);
     if (!types || types[0] != '@' || !strstr(types, "={CGSize=dd}dd}")) {
-        NSLog(@"[GlassKit27] %@ generateIconImageWithInfo: has an unexpected signature (%s); icons left alone", cls, types);
+        NSLog(@"[GlassKit27] %@ %@ has an unexpected signature (%s); left alone", cls, name, types);
+        [gIconHookLog addObject:[NSString stringWithFormat:@"%@ %@ SKIPPED (%s)", cls, name, types]];
         return;
     }
+    [gIconHookLog addObject:[NSString stringWithFormat:@"%@ %@", cls, name]];
     __block LGGenerateFn orig = NULL;
     IMP replacement = imp_implementationWithBlock(^UIImage *(id self, LGIconImageInfo info) {
+        gIconCalls[which]++;
         gIconDepth++;
         UIImage *img = orig(self, sel, info);
         gIconDepth--;
-        if (gIconDepth == 0 && img && ShouldStyleIcon(self)) img = StyleIconImage(img, info.continuousCornerRadius);
+        if (gIconDepth == 0) img = StyledOnce(self, img, info.continuousCornerRadius);
         return img;
     });
     orig = (LGGenerateFn)method_setImplementation(m, replacement);
 }
 
+static void HookGenerateIconImage(Class cls) {
+    HookIconImageMethod(cls, @"generateIconImageWithInfo:", 0);
+    // iOS 17 draws every icon through generateIconImageWithInfo:, which already
+    // works there; iOS 15 and 16 hand app icons out of their cache instead.
+    if ([NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){17, 0, 0}]) return;
+    HookIconImageMethod(cls, @"iconImageWithInfo:", 1);
+}
+
 static void HookIcons(void) {
     Class base = objc_getClass("SBIcon");
     if (!base) return;
+    gIconHookLog = [NSMutableArray array];
     int n = objc_getClassList(NULL, 0);
     Class *classes = (Class *)malloc(sizeof(Class) * n);
     n = objc_getClassList(classes, n);
