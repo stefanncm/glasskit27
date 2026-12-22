@@ -31,9 +31,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Only GNU make comes from Homebrew (a quick, ready-made install). ldid is
+      # Procursus's ready-made build; the packages are gzip-compressed and checked
+      # with ar and tar, so xz and dpkg (slow to install on Intel Macs) aren't needed.
       - name: Install tools
         timeout-minutes: 15
-        run: brew install make ldid xz dpkg
+        run: |
+          brew install make
+          A=$(uname -m); [ "$A" = arm64 ] || A=x86_64
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/bin/ldid" "https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_macosx_$A"
+          chmod +x "$RUNNER_TEMP/bin/ldid"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/ldid" 2>&1 | head -1 || true
 
       - name: Get Theos
         run: |
@@ -47,13 +57,16 @@ jobs:
         run: |
           export THEOS="$RUNNER_TEMP/theos"
           export PATH="$(brew --prefix make)/libexec/gnubin:$PATH"
-          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=${{ matrix.scheme }}
-          DEB=$(ls packages/*.deb | head -1)
-          ARCH=$(dpkg-deb -f "$DEB" Architecture)
+          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=${{ matrix.scheme }} THEOS_PLATFORM_DEB_COMPRESSION_TYPE=gzip
+          DEB=$(ls "$PWD"/packages/*.deb | head -1)
+          mkdir -p deb chk
+          (cd deb && ar -x "$DEB")
+          tar -xzf deb/control.tar.gz -C deb
+          tar -xzf deb/data.tar.gz -C chk
+          ARCH=$(sed -n 's/^Architecture: //p' deb/control)
           if [ "${{ matrix.scheme }}" = rootless ]; then WANT=iphoneos-arm64; else WANT=iphoneos-arm64e; fi
           if [ "$ARCH" != "$WANT" ]; then echo "::error::${{ matrix.scheme }} deb has Architecture $ARCH, expected $WANT"; exit 1; fi
           # A12+ devices only load the new arm64e ABI (cpusubtype 0x80000002).
-          mkdir -p chk && dpkg-deb -x "$DEB" chk
           python3 - chk <<'PY'
           import glob, struct, sys
           bins = [p for p in glob.glob(sys.argv[1] + '/**/*', recursive=True)
@@ -71,7 +84,7 @@ jobs:
                   print('::error::arm64e slice is not the new ABI in', p); bad = 1
           sys.exit(bad or (0 if bins else 1))
           PY
-          VER=$(dpkg-deb -f "$DEB" Version)
+          VER=$(sed -n 's/^Version: //p' deb/control)
           mkdir -p out && cp "$DEB" "out/GlassKit27_${VER}_${{ matrix.scheme }}_${ARCH}.deb"
           ls -l out
 
