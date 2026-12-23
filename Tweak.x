@@ -46,7 +46,7 @@ static BOOL  gRoundCC = YES;
 static float gTodayBlur = 1, gLibraryBlur = 1;   // blur behind the widgets page / App Library, 0..1
 static int   gHomePage = 0;                      // 1 = widgets page on screen, 2 = App Library         // iOS 26/27-style round Control Center modules
 static BOOL  gDebug = NO;            // save menu / Control Center structure to a file
-static int   gIconCalls[2], gIconStyledCount;   // icon hook counters, for the diagnostic
+static int   gIconCalls[3], gIconStyledCount;   // icon hook counters, for the diagnostic
 static NSMutableArray *gIconHookLog;
 static int   gDebugMenus = 0, gDebugSliders = 0, gDebugPages = 0;
 static NSMutableSet *gDebugSeen;
@@ -1064,8 +1064,8 @@ static void DebugHomePage(void) {
 static void DebugIcons(void) {
     if ([gDebugSeen containsObject:@"icons"]) return;
     [gDebugSeen addObject:@"icons"];
-    NSMutableString *out = [NSMutableString stringWithFormat:@"Icon hooks (%lu): %@\nCalls: generateIconImageWithInfo %d, iconImageWithInfo %d; images styled %d\nHome screen icons:\n",
-        (unsigned long)gIconHookLog.count, [gIconHookLog componentsJoinedByString:@"; "], gIconCalls[0], gIconCalls[1], gIconStyledCount];
+    NSMutableString *out = [NSMutableString stringWithFormat:@"Icon hooks (%lu): %@\nCalls: generateIconImageWithInfo %d, iconImageWithInfo %d, unmaskedIconImageWithInfo %d; images styled %d\nHome screen icons:\n",
+        (unsigned long)gIconHookLog.count, [gIconHookLog componentsJoinedByString:@"; "], gIconCalls[0], gIconCalls[1], gIconCalls[2], gIconStyledCount];
     Class iconViewClass = objc_getClass("SBIconView");
     int n = 0;
     for (UIWindow *w in AllWindows()) {
@@ -1535,16 +1535,46 @@ static BOOL ShouldStyleIcon(id icon) {
 // same styled copy back instead of being styled a second time.
 static char kStyledTagKey, kStyledCopyKey;
 
+// Styled icons by what the original looks like. iOS 16 throws its icon images away
+// while an app is open (on phones with less memory) and redraws them all when you
+// go back Home; without this, every redrawn icon was styled again before the Home
+// Screen could show it. The key is a fingerprint of the original's pixels, size,
+// scale and corner radius, so an app whose icon changes gets restyled.
+static NSCache *gStyledCache;
+
+static NSString *IconFingerprint(UIImage *img, CGFloat cornerRadius) {
+    CGImageRef src = img.CGImage;
+    if (!src) return nil;
+    enum { N = 24 };
+    uint8_t px[N * N * 4] = {0};
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = CGBitmapContextCreate(px, N, N, 8, N * 4, cs, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrderDefault);
+    CGColorSpaceRelease(cs);
+    if (!ctx) return nil;
+    CGContextSetInterpolationQuality(ctx, kCGInterpolationLow);
+    CGContextDrawImage(ctx, CGRectMake(0, 0, N, N), src);
+    CGContextRelease(ctx);
+    uint64_t h = 1469598103934665603ULL;   // FNV-1a
+    for (size_t i = 0; i < sizeof px; i++) { h ^= px[i]; h *= 1099511628211ULL; }
+    return [NSString stringWithFormat:@"%016llx %zux%zu@%.1f r%.2f", h, CGImageGetWidth(src), CGImageGetHeight(src), img.scale, cornerRadius];
+}
+
 static UIImage *StyledOnce(id icon, UIImage *img, CGFloat cornerRadius) {
     if (!img || objc_getAssociatedObject(img, &kStyledTagKey)) return img;
     UIImage *done = objc_getAssociatedObject(img, &kStyledCopyKey);
     if (done) return done;
     if (!ShouldStyleIcon(icon)) return img;
-    UIImage *styled = StyleIconImage(img, cornerRadius);
-    if (styled == img) return img;
-    objc_setAssociatedObject(styled, &kStyledTagKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    NSString *key = IconFingerprint(img, cornerRadius);
+    UIImage *styled = key ? [gStyledCache objectForKey:key] : nil;
+    if (!styled) {
+        styled = StyleIconImage(img, cornerRadius);
+        if (styled == img) return img;
+        objc_setAssociatedObject(styled, &kStyledTagKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        CGImageRef c = styled.CGImage;
+        if (key && c) [gStyledCache setObject:styled forKey:key cost:CGImageGetBytesPerRow(c) * CGImageGetHeight(c)];
+        gIconStyledCount++;
+    }
     objc_setAssociatedObject(img, &kStyledCopyKey, styled, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    gIconStyledCount++;
     return styled;
 }
 
@@ -1584,15 +1614,19 @@ static void HookIconImageMethod(Class cls, NSString *name, int which) {
 static void HookGenerateIconImage(Class cls) {
     HookIconImageMethod(cls, @"generateIconImageWithInfo:", 0);
     // iOS 17 draws every icon through generateIconImageWithInfo:, which already
-    // works there; iOS 15 and 16 hand app icons out of their cache instead.
+    // works there; iOS 15 and 16 hand app icons out of their cache instead, and
+    // use the square (unmasked) image for the app open / close zoom.
     if ([NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){17, 0, 0}]) return;
     HookIconImageMethod(cls, @"iconImageWithInfo:", 1);
+    HookIconImageMethod(cls, @"unmaskedIconImageWithInfo:", 2);
 }
 
 static void HookIcons(void) {
     Class base = objc_getClass("SBIcon");
     if (!base) return;
     gIconHookLog = [NSMutableArray array];
+    gStyledCache = [NSCache new];
+    gStyledCache.totalCostLimit = 40 * 1024 * 1024;   // about 40 MB of styled icons
     int n = objc_getClassList(NULL, 0);
     Class *classes = (Class *)malloc(sizeof(Class) * n);
     n = objc_getClassList(classes, n);
@@ -1666,6 +1700,7 @@ static void HookIcons(void) {
         int token;
         notify_register_dispatch(kChanged, &token, dispatch_get_main_queue(), ^(int t) {
             LoadPrefs();
+            [gStyledCache removeAllObjects];
             RefreshAll();
         });
     }
