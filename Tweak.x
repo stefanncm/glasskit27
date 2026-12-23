@@ -1639,6 +1639,81 @@ static void HookIcons(void) {
 
 // ------------------------------------------------------------------- setup ---
 
+// --------------------------------------------------------------- clock icon ---
+
+// The Clock icon is drawn live: the clock view makes its own face image
+// (contentsImage / squareContentsImage) and moves hand layers over it, so it never
+// passes through the icon methods above. Style the face here, and when the styled
+// face comes out dark, turn the black hour / minute hands and centre dot white
+// (the orange seconds hand stays as it is).
+static char kClockDarkFaceKey;
+
+static BOOL FaceIsDark(UIImage *face) {
+    NSNumber *known = objc_getAssociatedObject(face, &kClockDarkFaceKey);
+    if (known) return known.boolValue;
+    CGImageRef src = face.CGImage;
+    BOOL dark = NO;
+    if (src) {
+        enum { N = 32 };
+        uint8_t px[N * N * 4] = {0};
+        CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+        CGContextRef ctx = CGBitmapContextCreate(px, N, N, 8, N * 4, cs, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrderDefault);
+        CGColorSpaceRelease(cs);
+        if (ctx) {
+            CGContextDrawImage(ctx, CGRectMake(0, 0, N, N), src);
+            CGContextRelease(ctx);
+            // The ring where the hands sweep, inside the numbers: 15% - 30% of the width from the centre.
+            double sum = 0; int n = 0;
+            for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) {
+                double dx = x + 0.5 - N / 2.0, dy = y + 0.5 - N / 2.0, r = sqrt(dx * dx + dy * dy) / N;
+                if (r < 0.15 || r > 0.30) continue;
+                uint8_t *q = px + (y * N + x) * 4;
+                if (q[3] < 128) continue;
+                sum += (0.2126 * q[0] + 0.7152 * q[1] + 0.0722 * q[2]) * 255.0 / q[3];
+                n++;
+            }
+            dark = n > 0 && sum / n < 110;
+        }
+    }
+    objc_setAssociatedObject(face, &kClockDarkFaceKey, @(dark), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return dark;
+}
+
+static UIImage *StyledClockFace(UIView *view, UIImage *face) {
+    if (!face || ![face isKindOfClass:UIImage.class]) return face;
+    id icon = [view respondsToSelector:@selector(icon)] ? ((id (*)(id, SEL))objc_msgSend)(view, @selector(icon)) : nil;
+    if (!icon) return face;
+    return StyledOnce(icon, face, 0);
+}
+
+static void UpdateClockHands(UIView *view) {
+    if (!gEnabled || !gIconsOn) return;
+    UIImage *face = [view respondsToSelector:@selector(contentsImage)] ? ((id (*)(id, SEL))objc_msgSend)(view, @selector(contentsImage)) : nil;
+    BOOL dark = [face isKindOfClass:UIImage.class] && objc_getAssociatedObject(face, &kStyledTagKey) && FaceIsDark(face);
+    static id invert;
+    if (!invert) {
+        Class f = NSClassFromString(@"CAFilter");
+        if ([f respondsToSelector:@selector(filterWithType:)]) invert = ((id (*)(id, SEL, NSString *))objc_msgSend)(f, @selector(filterWithType:), @"colorInvert");
+    }
+    if (!invert) return;
+    for (NSString *name in @[@"_hours", @"_minutes", @"_hourMinuteDot"]) {
+        Ivar iv = class_getInstanceVariable(view.class, name.UTF8String);
+        CALayer *l = iv ? object_getIvar(view, iv) : nil;
+        if (![l isKindOfClass:CALayer.class]) continue;
+        BOOL has = l.filters.count > 0;
+        if (dark && !has) l.filters = @[invert];
+        else if (!dark && has) l.filters = nil;
+    }
+}
+
+%group ClockIcon
+%hook SBHClockApplicationIconImageView
+- (id)contentsImage { return StyledClockFace((UIView *)self, %orig); }
+- (id)squareContentsImage { return StyledClockFace((UIView *)self, %orig); }
+- (void)layoutSubviews { %orig; UpdateClockHands((UIView *)self); }
+%end
+%end
+
 %ctor {
     @autoreleasepool {
         NSString *bundleID = NSBundle.mainBundle.bundleIdentifier ?: @"";
@@ -1673,6 +1748,7 @@ static void HookIcons(void) {
             if (objc_getClass("SBWallpaperEffectView")) %init(SBWallpaperEffect);
             if (objc_getClass("SBDockView")) %init(Dock);
             if (objc_getClass("SBIconView")) %init(Widgets);
+            if (objc_getClass("SBHClockApplicationIconImageView")) %init(ClockIcon);
             if (objc_getClass("SBTodayViewController")) %init(TodayPage);
             if (objc_getClass("SBHLibraryViewController")) %init(LibraryPage);
             if (class_getInstanceMethod(objc_getClass("SBHomeScreenOverlayViewController"), NSSelectorFromString(@"_updateBackgroundView"))) %init(LibraryBackground);
