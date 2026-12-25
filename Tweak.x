@@ -125,6 +125,13 @@ static void LoadPrefs(void) {
 // The full-screen blur behind the widgets page (Today view) or the App Library:
 // 1 / 2, else 0. Recognised by the views it sits in, or, for a blur the two
 // pages share, by which page is on screen.
+// One light/dark decision for every tint: the system's appearance. Views'
+// own traits can't be used, because lock screen widgets and Control Center
+// report light even in dark mode, which tinted them white next to dark glass.
+static BOOL LGDark(void) {
+    return UIScreen.mainScreen.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+}
+
 static int HomeBackdropKind(UIView *v) {
     if (!gIsSpringBoard) return 0;
     CGSize screen = UIScreen.mainScreen.bounds.size;
@@ -286,7 +293,7 @@ static void ApplyDecor(UIView *owner, const void *key, CALayer *host, CGRect fra
         else [host addSublayer:decor];
     }
 
-    BOOL dark = owner.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+    BOOL dark = LGDark();
     float tintAlpha = gGlass > 0.5f ? (gGlass - 0.5f) / 0.5f * (dark ? 0.45f : 0.55f) : 0;
     if (overContent) tintAlpha = 0;   // on top of menu rows: never wash out their text
     float hi = gHighlights;
@@ -339,7 +346,7 @@ static void ApplyPathDecor(UIView *owner, const void *key, CALayer *host, CGRect
         [decor removeFromSuperlayer];
         if (above && above.superlayer == host) [host insertSublayer:decor above:above]; else [host addSublayer:decor];
     }
-    BOOL dark = owner.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+    BOOL dark = LGDark();
     float hi = gHighlights;
     CGRect b = { CGPointZero, frame.size };
     [CATransaction begin];
@@ -464,6 +471,23 @@ static void ApplyClearToEffectView(UIView *v, BOOL decorated) {
     for (UIView *s in v.subviews) {
         NSString *n = NSStringFromClass(s.class);
         if (!([n containsString:@"VisualEffectBackdropView"] || [n containsString:@"VisualEffectSubview"])) continue;
+        NSNumber *orig = objc_getAssociatedObject(s, &kOrigAlphaKey);
+        if (on) {
+            if (!orig) { orig = @(s.alpha); objc_setAssociatedObject(s, &kOrigAlphaKey, orig, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+            CGFloat want = orig.doubleValue * ClearFactor();
+            if (fabs(s.alpha - want) > 0.002) s.alpha = want;
+        } else if (orig) {
+            s.alpha = orig.doubleValue;
+            objc_setAssociatedObject(s, &kOrigAlphaKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
+    objc_setAssociatedObject(v, &kClearedBackdropKey, on ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static void ApplyClearToWallpaperGlass(UIView *v, BOOL decorated) {
+    BOOL on = decorated && ClearApplies(v) && gGlass < 0.5f;
+    if (!on && !objc_getAssociatedObject(v, &kClearedBackdropKey)) return;
+    for (UIView *s in v.subviews) {
         NSNumber *orig = objc_getAssociatedObject(s, &kOrigAlphaKey);
         if (on) {
             if (!orig) { orig = @(s.alpha); objc_setAssociatedObject(s, &kOrigAlphaKey, orig, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
@@ -1354,6 +1378,12 @@ static void DebugScan(void) {
 - (void)layoutSubviews {
     %orig;
     UpdateDecor(self, nil);
+    // This glass is a pre-blurred copy of the wallpaper with no strength to
+    // scale: fade it towards More Clear (the sharp wallpaper shows through), the
+    // same 35% as every other glass. Never a full-screen one (lock screen).
+    CGSize screen = UIScreen.mainScreen.bounds.size;
+    BOOL small = self.bounds.size.width < screen.width * 0.9 || self.bounds.size.height < screen.height * 0.9;
+    ApplyClearToWallpaperGlass(self, small && objc_getAssociatedObject(self, &kDecorKey) != nil);
 }
 
 - (void)didMoveToWindow {
@@ -1589,7 +1619,7 @@ static void UpdateLockBlur(UIView *host, CGRect frame, CGFloat radius, BOOL want
     [blur setValue:@6.0 forKey:@"inputRadius"];
     [blur setValue:@YES forKey:@"inputNormalizeEdges"];
     backdrop.filters = @[blur];
-    BOOL dark = host.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+    BOOL dark = LGDark();
     float tintAlpha = gGlass > 0.5f ? (gGlass - 0.5f) / 0.5f * (dark ? 0.45f : 0.55f) : 0;
     // The base veil matches a notification background's own tint, so lock screen
     // widgets and notifications look alike at every slider position.
