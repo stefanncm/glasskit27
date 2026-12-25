@@ -1489,20 +1489,17 @@ static BOOL OnLockScreen(UIView *v) {
 }
 // The frosting behind a lock screen widget: a backdrop (blur) layer and a faint
 // white veil, at the bottom of the widget's host view, under its contents.
-// Layers only (no views), and they never take part in hit testing. It follows
-// the Liquid Glass slider: none at More Clear, a light frost at the default,
-// the strongest frost and a faint veil at More Tinted. (The glass edges follow
-// Highlights through ApplyDecor, like everywhere else.)
-static float LockBlurRadius(void) {
-    return gGlass <= 0.5f ? 2.0f * (gGlass / 0.5f) : 2.0f + 4.0f * ((gGlass - 0.5f) / 0.5f);
-}
-static float LockVeilAlpha(void) {
-    return gGlass <= 0.5f ? 0.03f * (gGlass / 0.5f) : 0.03f + 0.12f * ((gGlass - 0.5f) / 0.5f);
-}
+// Layers only (no views), and they never take part in hit testing.
+// It follows the Liquid Glass slider the way the other glass does: the lock
+// screen renders backdrops at a low resolution, so any blur radius already looks
+// fully frosted. Instead the frosting fades in from More Clear (none) to the
+// default (full frost), and from there to More Tinted a tint layer grows with the
+// same colour and strength as the other glass. (The edges follow Highlights.)
+static float LockFrostOpacity(void) { return fminf(1.f, gGlass / 0.5f); }
 static char kLockWidgetBlurKey;
 static void UpdateLockBlur(UIView *host, CGRect frame, CGFloat radius, BOOL want) {
     CALayer *box = objc_getAssociatedObject(host, &kLockWidgetBlurKey);
-    if (!want || LockBlurRadius() <= 0.05f) {
+    if (!want || LockFrostOpacity() <= 0.01f) {
         [box removeFromSuperlayer]; objc_setAssociatedObject(host, &kLockWidgetBlurKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         return;
     }
@@ -1534,10 +1531,13 @@ static void UpdateLockBlur(UIView *host, CGRect frame, CGFloat radius, BOOL want
     backdrop.frame = box.bounds;
     veil.frame = box.bounds;
     id blur = ((id (*)(id, SEL, NSString *))objc_msgSend)(filterClass, @selector(filterWithType:), @"gaussianBlur");
-    [blur setValue:@(LockBlurRadius()) forKey:@"inputRadius"];
+    [blur setValue:@6.0 forKey:@"inputRadius"];
     [blur setValue:@YES forKey:@"inputNormalizeEdges"];
     backdrop.filters = @[blur];
-    veil.backgroundColor = [UIColor colorWithWhite:1 alpha:LockVeilAlpha()].CGColor;
+    BOOL dark = host.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+    float tintAlpha = gGlass > 0.5f ? (gGlass - 0.5f) / 0.5f * (dark ? 0.45f : 0.55f) : 0;
+    veil.backgroundColor = (dark ? [UIColor colorWithWhite:0.08 alpha:0.04f + tintAlpha] : [UIColor colorWithWhite:1 alpha:0.04f + tintAlpha]).CGColor;
+    box.opacity = LockFrostOpacity();
     [CATransaction commit];
     NoHitTesting(box);
 }

@@ -222,7 +222,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>Glass edges on the lock screen widgets. Round widgets get a glass circle; turn on Rectangular Widgets to give those a glass panel too. The frosting behind them follows the Liquid Glass slider (none at More Clear, strongest at More Tinted) and the edges follow Highlights. The widgets’ contents are drawn by their apps and stay as they are.</string>
+			<string>Glass edges on the lock screen widgets. Round widgets get a glass circle; turn on Rectangular Widgets to give those a glass panel too. They follow the Liquid Glass and Highlights sliders like the rest: the frosting fades in from More Clear to the middle, More Tinted adds tint, and Highlights sets the edges. The widgets’ contents are drawn by their apps and stay as they are.</string>
 			<key>label</key>
 			<string>Lock Screen Widgets</string>
 		</dict>
