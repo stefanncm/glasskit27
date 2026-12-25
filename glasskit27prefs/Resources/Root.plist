@@ -222,6 +222,42 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
+			<string>Glass edges on the lock screen widgets. Round widgets get a glass circle; turn on Rectangular Widgets to give those a glass panel too. The widgets’ contents are drawn by their apps and stay as they are.</string>
+			<key>label</key>
+			<string>Lock Screen Widgets</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.stefanncm.glasskit27.prefs/changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.stefanncm.glasskit27.prefs</string>
+			<key>key</key>
+			<string>lockWidgets</string>
+			<key>label</key>
+			<string>Round Widgets</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.stefanncm.glasskit27.prefs/changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.stefanncm.glasskit27.prefs</string>
+			<key>key</key>
+			<string>lockWidgetsRect</string>
+			<key>label</key>
+			<string>Rectangular Widgets</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
 			<string>How strongly the wallpaper is blurred behind the widgets page (swipe right on the Home Screen). Right = iOS’s normal blur.</string>
 			<key>label</key>
 			<string>Widgets Page Blur</string>

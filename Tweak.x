@@ -43,6 +43,7 @@ static BOOL  gIconGlass = YES;       // glass edge on icons
 static BOOL  gIconsOn = YES;
 static BOOL  gIsSpringBoard = NO;
 static BOOL  gRoundCC = YES;
+static BOOL  gLockWidgets = YES, gLockWidgetsRect = NO;   // glass on lock screen widgets (round / rectangular)
 static float gTodayBlur = 1, gLibraryBlur = 1;   // blur behind the widgets page / App Library, 0..1
 static int   gHomePage = 0;                      // 1 = widgets page on screen, 2 = App Library         // iOS 26/27-style round Control Center modules
 static BOOL  gDebug = NO;            // save menu / Control Center structure to a file
@@ -97,6 +98,8 @@ static void LoadPrefs(void) {
     gAreaOn[LGAreaMenu]   = PBool(p, @"menus", YES);
     gAreaOn[LGAreaOther]  = PBool(p, @"otherPanels", YES);
     gRoundCC = PBool(p, @"roundCC", YES);
+    gLockWidgets     = PBool(p, @"lockWidgets", YES);
+    gLockWidgetsRect = PBool(p, @"lockWidgetsRect", NO);
     gTodayBlur   = fminf(fmaxf(PFloat(p, @"todayBlur", 100) / 100.f, 0), 1);
     gLibraryBlur = fminf(fmaxf(PFloat(p, @"libraryBlur", 100) / 100.f, 0), 1);
     gAreaOn[LGAreaApp]    = PBool(p, @"apps", YES);
@@ -888,7 +891,7 @@ static void Refresh(UIView *v) {
     for (UIView *s in v.subviews) Refresh(s);
     NSString *n = NSStringFromClass(v.class);
     if (IsMaterial(v) || [n containsString:@"DockView"] || [n isEqualToString:@"SBIconView"] || [n hasPrefix:@"CCUIContentModule"] ||
-        [n containsString:@"CoverSheetButton"] || [n hasPrefix:@"CSQuickActions"]) [v setNeedsLayout];
+        [n containsString:@"CoverSheetButton"] || [n hasPrefix:@"CSQuickActions"] || [n hasPrefix:@"CHUISWidgetHost"]) [v setNeedsLayout];
     // Blur strength changes (widgets page / App Library sliders) apply right away.
     NSNumber *raw = objc_getAssociatedObject(v, &kRawWeightingKey);
     if (raw && [v respondsToSelector:@selector(setWeighting:)]) ((void (*)(id, SEL, double))objc_msgSend)(v, @selector(setWeighting:), raw.doubleValue);
@@ -1089,6 +1092,21 @@ static void DebugIcons(void) {
 }
 
 static BOOL IsBlurView(UIVisualEffectView *v);
+static void DebugLockWidgets(void) {
+    if ([gDebugSeen containsObject:@"lock widgets"]) return;
+    Class host = objc_getClass("CHUISWidgetHostViewControllerView");
+    for (UIWindow *w in AllWindows()) {
+        if (w.hidden) continue;
+        UIView *c = FindView(w, ^BOOL(UIView *x) { return [NSStringFromClass(x.class) containsString:@"Complication"] && x.window && x.subviews.count; });
+        if (!c) continue;
+        [gDebugSeen addObject:@"lock widgets"];
+        UIView *h = host ? FindView(c, ^BOOL(UIView *x) { return [x isKindOfClass:host]; }) : nil;
+        UIView *root = c.superview ?: c;
+        WriteDebug([NSString stringWithFormat:@"lock screen widgets (host view %@)", h ? NSStringFromClass(h.class) : @"not found"], root, h ?: c);
+        return;
+    }
+}
+
 static void DebugCoverSheetButton(void) {
     if ([gDebugSeen containsObject:@"coversheet button"]) return;
     Class c = objc_getClass("UICoverSheetButton");
@@ -1111,6 +1129,7 @@ static void DebugScan(void) {
     static __weak UIView *lastMenu;
     if (!gDebugSeen) gDebugSeen = [NSMutableSet set];
     DebugCoverSheetButton();
+    DebugLockWidgets();
     DebugIcons();
     DebugHomePage();
     if (gDebugMenus >= 3 && gDebugSliders >= 8) return;
@@ -1451,6 +1470,41 @@ static void DecorateCoverSheetButton(UIView *button) {
 - (void)layoutSubviews { %orig; DecorateCoverSheetButton((UIView *)self); }
 - (void)setSelected:(BOOL)selected { %orig; DecorateCoverSheetButton((UIView *)self); }
 - (void)didMoveToWindow { %orig; DecorateCoverSheetButton((UIView *)self); }
+%end
+%end
+
+// Lock screen widgets. Their contents are drawn by the widget's app in its own
+// process; SpringBoard only hosts the result, so the glass is an edge and sheen
+// drawn over the host view (like Home Screen widgets). Round widgets get a glass
+// circle; rectangular ones a glass rounded rectangle when that setting is on.
+static char kLockWidgetDecorKey;
+static BOOL OnLockScreen(UIView *v) {
+    int depth = 0;
+    for (UIView *s = v.superview; s && depth < 24; s = s.superview, depth++) {
+        NSString *n = NSStringFromClass(s.class);
+        if ([n containsString:@"SBIconView"] || [n containsString:@"HomeScreen"] || [n containsString:@"Today"]) return NO;
+        if ([n containsString:@"Complication"] || [n hasPrefix:@"CSProminent"] || [n containsString:@"CoverSheet"]) return YES;
+    }
+    return NO;
+}
+static void DecorateLockWidget(UIView *host) {
+    if (!OnLockScreen(host)) return;
+    CGSize sz = host.bounds.size;
+    BOOL round = fabs(sz.width - sz.height) <= 6;
+    BOOL want = gEnabled && gLockWidgets && host.window && sz.width >= 30 && sz.height >= 30 && (round || gLockWidgetsRect);
+    if (!want) {
+        CALayer *d = objc_getAssociatedObject(host, &kLockWidgetDecorKey);
+        [d removeFromSuperlayer]; objc_setAssociatedObject(host, &kLockWidgetDecorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+    CGFloat radius = round ? MIN(sz.width, sz.height) / 2 : MIN(16, sz.height / 2);
+    ApplyDecor(host, &kLockWidgetDecorKey, host.layer, host.bounds, radius, nil, nil, YES);
+}
+
+%group LockWidgets
+%hook CHUISWidgetHostViewControllerView
+- (void)layoutSubviews { %orig; DecorateLockWidget((UIView *)self); }
+- (void)didMoveToWindow { %orig; DecorateLockWidget((UIView *)self); }
 %end
 %end
 
@@ -1809,6 +1863,7 @@ static void UpdateClockHands(UIView *view) {
             if (objc_getClass("SBDockView")) %init(Dock);
             if (objc_getClass("SBIconView")) %init(Widgets);
             if (objc_getClass("UICoverSheetButton")) %init(CoverSheetButtons);
+            if (objc_getClass("CHUISWidgetHostViewControllerView")) %init(LockWidgets);
             if (objc_getClass("SBHClockApplicationIconImageView")) %init(ClockIcon);
             if (objc_getClass("SBTodayViewController")) %init(TodayPage);
             if (objc_getClass("SBHLibraryViewController")) %init(LibraryPage);
