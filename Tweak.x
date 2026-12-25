@@ -446,6 +446,13 @@ static double ClearFactorFor(UIView *v) {
     NSNumber *a = objc_getAssociatedObject(v, &kAreaKey);
     int area = a ? a.intValue : (v.window ? AreaForView(v) : LGAreaUnknown);
     if (area == LGAreaDock) return ClearFactor();
+    // An open folder's panel already measures like the dock. A folder icon's
+    // background (blurred-wallpaper glass) measured about three times darker.
+    if (area == LGAreaFolder) {
+        static Class wp; static dispatch_once_t once;
+        dispatch_once(&once, ^{ wp = objc_getClass("SBWallpaperEffectView"); });
+        return (wp && [v isKindOfClass:wp]) ? ClearFactorMin(0.11) : ClearFactor();
+    }
     if (area == LGAreaWidget) {
         int depth = 0;
         for (UIView *s = v.superview; s && depth < 20; s = s.superview, depth++)
