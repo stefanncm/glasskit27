@@ -1,22 +1,4 @@
 Package: com.stefanncm.glasskit27
-Version: 1.2.1
-Architecture: iphoneos-arm64e
-Maintainer: stefanncm
-Installed-Size: 520
-Depends: mobilesubstrate (>= 0.9.5000), preferenceloader, firmware (>= 15.0)
-Conflicts: com.lucent.glass
-Replaces: com.lucent.glass
-Filename: debs/GlassKit27_1.2.1_roothide_iphoneos-arm64e.deb
-Size: 120312
-MD5sum: 614d8367811eb2fd3aa586b96b5b9ed5
-SHA1: 46a85d92ac5a7e97d69874333e3b069d8991f2ae
-SHA256: 3c1396de64909bcf82457366aed5e038e549bf68844baf644c45a6a666c809af
-Section: Themes
-Description: A Liquid Glass look for iOS 15 - 17.3.1: glass dock, folders, Control Center, notifications and menus with an iOS 27-style Liquid Glass slider, and every app icon restyled as Default, Dark, Clear or Tinted.
-Author: stefanncm
-Name: GlassKit 27
-
-Package: com.stefanncm.glasskit27
 Version: 1.2.3
 Architecture: iphoneos-arm64
 Maintainer: stefanncm
@@ -29,24 +11,6 @@ Size: 121878
 MD5sum: a867e0866d58c9d34c6281e4c2144395
 SHA1: 2737489904c3fa0f920216b639aa0825aaf4fd0d
 SHA256: 65ee7242c3fb12c5a0ad91fe5bce9d6583f38141b0f080228ca83431570406aa
-Section: Themes
-Description: A Liquid Glass look for iOS 15 - 17.3.1: glass dock, folders, Control Center, notifications and menus with an iOS 27-style Liquid Glass slider, and every app icon restyled as Default, Dark, Clear or Tinted.
-Author: stefanncm
-Name: GlassKit 27
-
-Package: com.stefanncm.glasskit27
-Version: 1.2.4
-Architecture: iphoneos-arm64
-Maintainer: stefanncm
-Installed-Size: 536
-Depends: mobilesubstrate (>= 0.9.5000), preferenceloader, firmware (>= 15.0)
-Conflicts: com.lucent.glass
-Replaces: com.lucent.glass
-Filename: debs/GlassKit27_1.2.4_rootless_iphoneos-arm64.deb
-Size: 122266
-MD5sum: 47dd5eeb5c9bd04dbcdcbda6445b8733
-SHA1: 3917c4dba7728d7dad8e0bce803fcc523205afe1
-SHA256: daabd21cd97515a448129858f1ee187f74ce9c82ea95ab9e1ec8915f295f25af
 Section: Themes
 Description: A Liquid Glass look for iOS 15 - 17.3.1: glass dock, folders, Control Center, notifications and menus with an iOS 27-style Liquid Glass slider, and every app icon restyled as Default, Dark, Clear or Tinted.
 Author: stefanncm
@@ -173,6 +137,42 @@ Size: 127378
 MD5sum: fd7dccd6a94a6e970b450752cb95dd86
 SHA1: 47face979872e4c7879a03c04d2abbeb0b7417e7
 SHA256: 0972e39d6b217ed073cbeb66403bfa0e499ed676bdbf39ab00cc12f1dfef40fe
+Section: Themes
+Description: A Liquid Glass look for iOS 15 - 17.3.1: glass dock, folders, Control Center, notifications and menus with an iOS 27-style Liquid Glass slider, and every app icon restyled as Default, Dark, Clear or Tinted.
+Author: stefanncm
+Name: GlassKit 27
+
+Package: com.stefanncm.glasskit27
+Version: 1.2.8
+Architecture: iphoneos-arm64e
+Maintainer: stefanncm
+Installed-Size: 536
+Depends: mobilesubstrate (>= 0.9.5000), preferenceloader, firmware (>= 15.0)
+Conflicts: com.lucent.glass
+Replaces: com.lucent.glass
+Filename: debs/GlassKit27_1.2.8_roothide_iphoneos-arm64e.deb
+Size: 129816
+MD5sum: 926284e136d3510c9f20298d8d8c86fc
+SHA1: b5dc60588164b727b158cb010ab2483e88017289
+SHA256: 1c0897c7ed3d46778813da1b71d5bc6df47bc14b752bef9c8339a5e9265782a8
+Section: Themes
+Description: A Liquid Glass look for iOS 15 - 17.3.1: glass dock, folders, Control Center, notifications and menus with an iOS 27-style Liquid Glass slider, and every app icon restyled as Default, Dark, Clear or Tinted.
+Author: stefanncm
+Name: GlassKit 27
+
+Package: com.stefanncm.glasskit27
+Version: 1.2.8
+Architecture: iphoneos-arm64
+Maintainer: stefanncm
+Installed-Size: 536
+Depends: mobilesubstrate (>= 0.9.5000), preferenceloader, firmware (>= 15.0)
+Conflicts: com.lucent.glass
+Replaces: com.lucent.glass
+Filename: debs/GlassKit27_1.2.8_rootless_iphoneos-arm64.deb
+Size: 130044
+MD5sum: 92d690ff360173b923bd94d6d20acb97
+SHA1: 89fc25c9e0ef82582f0e7ca9d1fd168691acaf15
+SHA256: 2d044cdfffa14dfb169c31d0d13cbc313f2f22e55b547dade435e951679eff6f
 Section: Themes
 Description: A Liquid Glass look for iOS 15 - 17.3.1: glass dock, folders, Control Center, notifications and menus with an iOS 27-style Liquid Glass slider, and every app icon restyled as Default, Dark, Clear or Tinted.
 Author: stefanncm
