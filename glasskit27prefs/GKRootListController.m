@@ -149,8 +149,12 @@ static NSString *GKPercent(UISlider *slider) {
     // Settings sliders report their value only when let go; report it while
     // dragging too, so the number follows the thumb.
     slider.continuous = YES;
-    [slider removeTarget:self action:@selector(sliderMoved:) forControlEvents:UIControlEventValueChanged];
-    [slider addTarget:self action:@selector(sliderMoved:) forControlEvents:UIControlEventValueChanged];
+    // ...and update on every drag movement as well, in case iOS turns
+    // continuous reporting back off.
+    UIControlEvents ev = UIControlEventValueChanged | UIControlEventTouchDragInside | UIControlEventTouchDragOutside |
+                         UIControlEventTouchDown | UIControlEventTouchUpInside | UIControlEventTouchUpOutside;
+    [slider removeTarget:self action:@selector(sliderMoved:) forControlEvents:ev];
+    [slider addTarget:self action:@selector(sliderMoved:) forControlEvents:ev];
     NSIndexPath *ip = [self.table indexPathForCell:cell];
     if (ip) [self updateHeaderForSection:ip.section slider:slider];
 }
