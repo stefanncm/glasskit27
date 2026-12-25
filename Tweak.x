@@ -419,6 +419,57 @@ static BOOL IsCCTrack(UIView *v, UIView *container) {
     return sz.width >= 40 && sz.height >= 40 && SameSize(sz, v.superview.bounds.size);
 }
 
+// ------------------------------------------------------------ More Clear ---
+// The Liquid Glass slider's clear side, the same for every frosted background:
+// at the default (middle) a background is drawn as iOS draws it; towards More
+// Clear it thins to 35%. (More Tinted adds the shared tint layer in ApplyDecor.)
+// It is applied actively whenever a background lays out, not only when iOS sets
+// a strength, because many backgrounds (notifications, banners) get theirs once.
+static BOOL gSettingWeighting;
+static char kClearedBackdropKey;
+static double ClearFactor(void) { return gGlass < 0.5f ? 0.35 + 0.65 * (gGlass / 0.5f) : 1.0; }
+
+static BOOL ClearApplies(UIView *v) {
+    if (!gEnabled) return NO;
+    NSNumber *a = objc_getAssociatedObject(v, &kAreaKey);
+    int area = a ? a.intValue : (v.window ? AreaForView(v) : LGAreaUnknown);
+    if (area == LGAreaCC) {
+        // Only a module's background, never a slider's fill.
+        UIView *container = CCContainerOf(v);
+        return container && gAreaOn[LGAreaCC] && IsCCTrack(v, container);
+    }
+    return area == LGAreaUnknown || area == LGAreaOther || gAreaOn[area];
+}
+
+static void ApplyClearWeighting(UIView *v) {
+    if (!v.window || HomeBackdropKind(v)) return;   // the widgets page / App Library have their own sliders
+    SEL get = NSSelectorFromString(@"weighting");
+    if (![v respondsToSelector:get] || ![v respondsToSelector:@selector(setWeighting:)]) return;
+    double cur = ((double (*)(id, SEL))objc_msgSend)(v, get);
+    NSNumber *raw = objc_getAssociatedObject(v, &kRawWeightingKey);
+    if (!raw) { raw = @(cur); objc_setAssociatedObject(v, &kRawWeightingKey, raw, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+    double want = raw.doubleValue * (ClearApplies(v) ? ClearFactor() : 1.0);
+    if (fabs(cur - want) < 0.002) return;
+    gSettingWeighting = YES;
+    ((void (*)(id, SEL, double))objc_msgSend)(v, @selector(setWeighting:), want);
+    gSettingWeighting = NO;
+}
+
+// UIKit blur views have no strength to scale: fade their blur layer instead.
+static void ApplyClearToEffectView(UIView *v, BOOL decorated) {
+    UIView *backdrop = nil;
+    for (UIView *s in v.subviews) if ([NSStringFromClass(s.class) containsString:@"VisualEffectBackdropView"]) { backdrop = s; break; }
+    if (!backdrop) return;
+    BOOL on = decorated && ClearApplies(v) && gGlass < 0.5f;
+    if (on) {
+        backdrop.alpha = ClearFactor();
+        objc_setAssociatedObject(v, &kClearedBackdropKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    } else if (objc_getAssociatedObject(v, &kClearedBackdropKey)) {
+        backdrop.alpha = 1;
+        objc_setAssociatedObject(v, &kClearedBackdropKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
 // iOS 26/27-style round Control Center modules: single buttons become circles,
 // sliders and wide modules capsules (also when expanded), big tiles rounded
 // squares with large corners. Only the module's outline and the full-size
@@ -1257,6 +1308,7 @@ static void DebugScan(void) {
 - (void)layoutSubviews {
     %orig;
     UpdateDecor(self, nil);
+    ApplyClearWeighting(self);
 }
 
 - (void)didMoveToWindow {
@@ -1273,18 +1325,12 @@ static void DebugScan(void) {
 // More Clear: scale down how strong the system material is drawn. Scaling (not
 // replacing) keeps SpringBoard's own fade-in animations working.
 - (void)setWeighting:(double)weighting {
+    if (gSettingWeighting) { %orig(weighting); return; }   // GlassKit 27's own call (ApplyClearWeighting)
     objc_setAssociatedObject(self, &kRawWeightingKey, @(weighting), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     int page = gEnabled ? HomeBackdropKind(self) : 0;
     if (page == 1) { %orig(weighting * gTodayBlur); return; }
     if (page == 2) { %orig(weighting * gLibraryBlur); return; }
-    if (gEnabled && gGlass < 0.5f) {
-        NSNumber *a = objc_getAssociatedObject(self, &kAreaKey);
-        int area = a ? a.intValue : (self.window ? AreaForView(self) : LGAreaUnknown);
-        // Not the dock: thinning its stacked materials shows them as separate shapes.
-        // Not the dock (thinning its stacked materials shows them as separate
-        // shapes) and not Control Center (sliders draw their fill with materials).
-        if (area != LGAreaDock && area != LGAreaCC && (area == LGAreaUnknown || gAreaOn[area])) weighting *= 0.35 + 0.65 * (gGlass / 0.5);
-    }
+    if (ClearApplies((UIView *)self)) weighting *= ClearFactor();
     %orig(weighting);
 }
 
@@ -1649,9 +1695,14 @@ static void DecorateMenu(UIView *menu, CGFloat fallbackRadius) {
 
 - (void)layoutSubviews {
     %orig;
-    if (objc_getAssociatedObject(self, &kManagedDecorKey)) { KeepGlassAboveBlur(self); return; }   // a lock screen button's (see below)
+    if (objc_getAssociatedObject(self, &kManagedDecorKey)) {   // a lock screen button's (see below)
+        KeepGlassAboveBlur(self);
+        ApplyClearToEffectView(self, objc_getAssociatedObject(self, &kDecorKey) != nil);
+        return;
+    }
     if (IsBlurView(self)) UpdateDecor(self, self.contentView.layer);
     else RemoveDecor(self);
+    ApplyClearToEffectView(self, objc_getAssociatedObject(self, &kDecorKey) != nil);
 }
 
 - (void)didMoveToWindow {
