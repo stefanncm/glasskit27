@@ -186,11 +186,15 @@ static NSString *GKPercent(UISlider *slider) {
 }
 
 - (void)tableView:(UITableView *)tableView willDisplayHeaderView:(UIView *)view forSection:(NSInteger)section {
-    if ([super respondsToSelector:@selector(tableView:willDisplayHeaderView:forSection:)])
+    // Pass the call on only if Preferences' own controller handles it
+    // ([super respondsToSelector:] would ask about this class and always say yes).
+    if ([PSListController instancesRespondToSelector:@selector(tableView:willDisplayHeaderView:forSection:)])
         [super tableView:tableView willDisplayHeaderView:view forSection:section];
-    UISlider *slider = [self sliderInSection:section];
-    dispatch_async(dispatch_get_main_queue(), ^{ [self updateHeaderForSection:section slider:[self sliderInSection:section]]; });
-    (void)slider;
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        GKRootListController *me = weakSelf;
+        if (me && me.table && section < [me.table numberOfSections]) [me updateHeaderForSection:section slider:[me sliderInSection:section]];
+    });
 }
 
 - (void)sliderMoved:(UISlider *)slider {
