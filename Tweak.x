@@ -44,7 +44,6 @@ static BOOL  gIconsOn = YES;
 static BOOL  gIsSpringBoard = NO;
 static BOOL  gRoundCC = YES;
 static BOOL  gLockWidgets = YES, gLockWidgetsRect = NO;   // glass on lock screen widgets (round / rectangular)
-static float gLockWidgetBlur = 0;   // 0 - 1: frosting behind lock screen widgets
 static float gTodayBlur = 1, gLibraryBlur = 1;   // blur behind the widgets page / App Library, 0..1
 static int   gHomePage = 0;                      // 1 = widgets page on screen, 2 = App Library         // iOS 26/27-style round Control Center modules
 static BOOL  gDebug = NO;            // save menu / Control Center structure to a file
@@ -101,7 +100,6 @@ static void LoadPrefs(void) {
     gRoundCC = PBool(p, @"roundCC", YES);
     gLockWidgets     = PBool(p, @"lockWidgets", YES);
     gLockWidgetsRect = PBool(p, @"lockWidgetsRect", NO);
-    gLockWidgetBlur  = fminf(fmaxf(PFloat(p, @"lockWidgetBlur", 0) / 100.f, 0), 1);
     gTodayBlur   = fminf(fmaxf(PFloat(p, @"todayBlur", 100) / 100.f, 0), 1);
     gLibraryBlur = fminf(fmaxf(PFloat(p, @"libraryBlur", 100) / 100.f, 0), 1);
     gAreaOn[LGAreaApp]    = PBool(p, @"apps", YES);
@@ -1491,11 +1489,20 @@ static BOOL OnLockScreen(UIView *v) {
 }
 // The frosting behind a lock screen widget: a backdrop (blur) layer and a faint
 // white veil, at the bottom of the widget's host view, under its contents.
-// Layers only (no views), and they never take part in hit testing.
+// Layers only (no views), and they never take part in hit testing. It follows
+// the Liquid Glass slider: none at More Clear, a light frost at the default,
+// the strongest frost and a faint veil at More Tinted. (The glass edges follow
+// Highlights through ApplyDecor, like everywhere else.)
+static float LockBlurRadius(void) {
+    return gGlass <= 0.5f ? 2.0f * (gGlass / 0.5f) : 2.0f + 4.0f * ((gGlass - 0.5f) / 0.5f);
+}
+static float LockVeilAlpha(void) {
+    return gGlass <= 0.5f ? 0.03f * (gGlass / 0.5f) : 0.03f + 0.12f * ((gGlass - 0.5f) / 0.5f);
+}
 static char kLockWidgetBlurKey;
 static void UpdateLockBlur(UIView *host, CGRect frame, CGFloat radius, BOOL want) {
     CALayer *box = objc_getAssociatedObject(host, &kLockWidgetBlurKey);
-    if (!want || gLockWidgetBlur <= 0.001f) {
+    if (!want || LockBlurRadius() <= 0.05f) {
         [box removeFromSuperlayer]; objc_setAssociatedObject(host, &kLockWidgetBlurKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         return;
     }
@@ -1506,7 +1513,7 @@ static void UpdateLockBlur(UIView *host, CGRect frame, CGFloat radius, BOOL want
         box.name = @"GK27LockBlur";
         CALayer *backdrop = [backdropClass layer];
         backdrop.name = @"blur";
-        [backdrop setValue:@0.5 forKey:@"scale"];
+        [backdrop setValue:@1.0 forKey:@"scale"];   // full resolution: a downscaled backdrop blurs far more than asked
         CALayer *veil = [CALayer layer];
         veil.name = @"veil";
         [box addSublayer:backdrop];
@@ -1527,10 +1534,10 @@ static void UpdateLockBlur(UIView *host, CGRect frame, CGFloat radius, BOOL want
     backdrop.frame = box.bounds;
     veil.frame = box.bounds;
     id blur = ((id (*)(id, SEL, NSString *))objc_msgSend)(filterClass, @selector(filterWithType:), @"gaussianBlur");
-    [blur setValue:@(30.0 * gLockWidgetBlur) forKey:@"inputRadius"];
+    [blur setValue:@(LockBlurRadius()) forKey:@"inputRadius"];
     [blur setValue:@YES forKey:@"inputNormalizeEdges"];
     backdrop.filters = @[blur];
-    veil.backgroundColor = [UIColor colorWithWhite:1 alpha:0.03 + 0.09 * gLockWidgetBlur].CGColor;
+    veil.backgroundColor = [UIColor colorWithWhite:1 alpha:LockVeilAlpha()].CGColor;
     [CATransaction commit];
     NoHitTesting(box);
 }
