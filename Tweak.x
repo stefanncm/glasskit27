@@ -450,6 +450,11 @@ static double ClearFactorFor(UIView *v) {
     if (area == LGAreaMenu) return ClearFactorMin(0.06);
     // An open folder's panel already measures like the dock. A folder icon's
     // background (blurred-wallpaper glass) measured about three times darker.
+    // Notifications (and the lock screen glass that copies them) measured 12%
+    // darker at 9% strength against the dock's 9%: a little less still.
+    if (area == LGAreaNotif) return ClearFactorMin(0.06);
+    // A folder icon's own blur measured 28% darker at 35%, like the heavy ones.
+    if (area == LGAreaFolder && [NSStringFromClass(v.superview.class) containsString:@"FolderIconImageView"]) return ClearFactorMin(0.09);
     if (area == LGAreaFolder) {
         static Class wp; static dispatch_once_t once;
         dispatch_once(&once, ^{ wp = objc_getClass("SBWallpaperEffectView"); });
