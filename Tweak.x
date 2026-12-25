@@ -812,10 +812,19 @@ static void UpdateDecor(UIView *v, CALayer *below) {
         static Class mt;
         if (!mt) mt = objc_getClass("MTMaterialView");
         if (container) RoundCCModule(container);
-        if (container && mt && [v isKindOfClass:mt] && IsCCTrack(v, container) && gEnabled && gAreaOn[LGAreaCC]) {
+        // Inside a slider (brightness, volume, flashlight): the white fill is a
+        // material of the track's size, so it can pass for the track; only a
+        // material placed directly in a _CCUIBaseSliderContentView is the
+        // track. And no More Tinted tint in sliders at all: the fill and the
+        // flashlight's segments blend with what is under them and turn gray.
+        BOOL inSlider = NO;
+        for (UIView *s = v.superview; s && s != container; s = s.superview)
+            if ([NSStringFromClass(s.class) containsString:@"Slider"]) { inSlider = YES; break; }
+        BOOL sliderFill = inSlider && ![NSStringFromClass(v.superview.class) containsString:@"SliderContentView"];
+        if (container && mt && [v isKindOfClass:mt] && !sliderFill && IsCCTrack(v, container) && gEnabled && gAreaOn[LGAreaCC]) {
             CGFloat r = CornerRadiusFor(v);
             if (r <= 0) r = CornerRadiusFor(TrackUnit(v, container));
-            ApplyDecor(v, &kDecorKey, v.layer, v.bounds, MIN(r, MIN(v.bounds.size.width, v.bounds.size.height) / 2), nil, nil, NO);
+            ApplyDecor(v, &kDecorKey, v.layer, v.bounds, MIN(r, MIN(v.bounds.size.width, v.bounds.size.height) / 2), nil, nil, inSlider);
             // The tile no longer needs top-level glass (it may predate the track).
             CALayer *own = objc_getAssociatedObject(container, &kCCDecorKey);
             if (own) { [own removeFromSuperlayer]; objc_setAssociatedObject(container, &kCCDecorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
@@ -1085,6 +1094,24 @@ static void ApplyClearToLibraryPods(UIView *iconView) {
         bg.alpha = orig.doubleValue;
         objc_setAssociatedObject(bg, &kPodAlphaKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
+    // More Tinted: the box background is not a blur, so darken it with a layer
+    // of its shape just above it (under the icons).
+    static char kPodTintKey;
+    CALayer *tint = objc_getAssociatedObject(bg, &kPodTintKey);
+    float a = (gEnabled && gAreaOn[LGAreaWidget]) ? MoreTintedAlpha() : 0;
+    if (a <= 0 || !bg.superview) { [tint removeFromSuperlayer]; objc_setAssociatedObject(bg, &kPodTintKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); return; }
+    if (!tint) {
+        tint = [CALayer layer];
+        tint.name = @"GK27PodTint";
+        objc_setAssociatedObject(bg, &kPodTintKey, tint, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (tint.superlayer != bg.superview.layer) { [tint removeFromSuperlayer]; [bg.superview.layer insertSublayer:tint above:bg.layer]; }
+    [CATransaction begin]; [CATransaction setDisableActions:YES];
+    tint.frame = bg.frame;
+    tint.cornerRadius = bg.layer.cornerRadius;
+    tint.cornerCurve = bg.layer.cornerCurve;
+    tint.backgroundColor = [UIColor colorWithWhite:0.03 alpha:a].CGColor;
+    [CATransaction commit];
 }
 
 static void DecorateWidget(UIView *iconView) {
