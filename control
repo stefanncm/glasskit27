@@ -1,6 +1,6 @@
 Package: com.stefanncm.glasskit27
 Name: GlassKit 27
-Version: 1.2.11
+Version: 1.2.12
 Architecture: iphoneos-arm
 Description: A Liquid Glass look for iOS 15 - 17.3.1: glass dock, folders, Control Center, notifications and menus with an iOS 27-style Liquid Glass slider, and every app icon restyled as Default, Dark, Clear or Tinted.
 Maintainer: stefanncm

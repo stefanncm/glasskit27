@@ -435,7 +435,7 @@ static BOOL IsCCTrack(UIView *v, UIView *container) {
 static BOOL gSettingWeighting;
 static char kClearedBackdropKey;
 static double ClearFactorMin(double lo) { return gGlass < 0.5f ? lo + (1.0 - lo) * (gGlass / 0.5f) : 1.0; }
-static double ClearFactor(void) { return ClearFactorMin(0.35); }
+static double ClearFactor(void) { return ClearFactorMin(0.58); }
 
 // How far a background thins at More Clear, so they all end up equally clear.
 // The dock and the widgets page use a light material: 35% of it matches. The
@@ -447,26 +447,26 @@ static double ClearFactorFor(UIView *v) {
     int area = a ? a.intValue : (v.window ? AreaForView(v) : LGAreaUnknown);
     if (area == LGAreaDock) return ClearFactor();
     // Menus measured 55% darker at 35%: 6% brings them to the dock's level.
-    if (area == LGAreaMenu) return ClearFactorMin(0.06);
+    if (area == LGAreaMenu) return ClearFactorMin(0.10);
     // An open folder's panel already measures like the dock. A folder icon's
     // background (blurred-wallpaper glass) measured about three times darker.
     // Notifications (and the lock screen glass that copies them) measured 12%
     // darker at 9% strength against the dock's 9%: a little less still.
-    if (area == LGAreaNotif) return ClearFactorMin(0.06);
+    if (area == LGAreaNotif) return ClearFactorMin(0.12);
     // A folder icon's own blur measured 28% darker at 35%, like the heavy ones.
-    if (area == LGAreaFolder && [NSStringFromClass(v.superview.class) containsString:@"FolderIconImageView"]) return ClearFactorMin(0.09);
+    if (area == LGAreaFolder && [NSStringFromClass(v.superview.class) containsString:@"FolderIconImageView"]) return ClearFactorMin(0.19);
     if (area == LGAreaFolder) {
         static Class wp; static dispatch_once_t once;
         dispatch_once(&once, ^{ wp = objc_getClass("SBWallpaperEffectView"); });
-        return (wp && [v isKindOfClass:wp]) ? ClearFactorMin(0.11) : ClearFactor();
+        return (wp && [v isKindOfClass:wp]) ? ClearFactorMin(0.19) : ClearFactor();
     }
     if (area == LGAreaWidget) {
         int depth = 0;
         for (UIView *s = v.superview; s && depth < 20; s = s.superview, depth++)
-            if ([NSStringFromClass(s.class) containsString:@"Library"]) return ClearFactorMin(0.09);
+            if ([NSStringFromClass(s.class) containsString:@"Library"]) return ClearFactorMin(0.18);
         return ClearFactor();
     }
-    return ClearFactorMin(0.09);
+    return ClearFactorMin(0.18);
 }
 
 static BOOL ClearApplies(UIView *v) {
@@ -872,6 +872,16 @@ static void UpdateDecor(UIView *v, CALayer *below) {
     if (area == LGAreaApp && radius < 8) ok = NO;   // only rounded menus, alerts, popovers in apps
     if (!ok) { RemoveDecor(v); return; }
 
+    // A notification's material fades its whole layer when thinned (More
+    // Clear), glass edge included: draw the edge just above it instead.
+    static Class mtc; if (!mtc) mtc = objc_getClass("MTMaterialView");
+    if (area == LGAreaNotif && mtc && [v isKindOfClass:mtc] && v.superview && v.layer.superlayer == v.superview.layer &&
+        CGAffineTransformIsIdentity(v.transform)) {
+        CALayer *inside = objc_getAssociatedObject(v, &kDecorKey);
+        if (inside && inside.superlayer == v.layer) RemoveDecor(v);
+        ApplyDecor(v, &kDecorKey, v.superview.layer, v.frame, radius, nil, v.layer, NO);
+        return;
+    }
     ApplyDecor(v, &kDecorKey, v.layer, b, radius, below, nil, NO);
 }
 
@@ -1056,7 +1066,7 @@ static void ApplyClearToLibraryPods(UIView *iconView) {
     NSNumber *orig = objc_getAssociatedObject(bg, &kPodAlphaKey);
     if (gEnabled && gAreaOn[LGAreaWidget] && gGlass < 0.5f) {
         if (!orig) { orig = @(bg.alpha); objc_setAssociatedObject(bg, &kPodAlphaKey, orig, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
-        CGFloat want = orig.doubleValue * ClearFactorMin(0.25);
+        CGFloat want = orig.doubleValue * ClearFactorMin(0.40);
         if (fabs(bg.alpha - want) > 0.002) bg.alpha = want;
     } else if (orig) {
         bg.alpha = orig.doubleValue;
@@ -1782,7 +1792,7 @@ static BOOL OnLockScreen(UIView *v) {
 // same colour and strength as the other glass. (The edges follow Highlights.)
 // Same rule as every other frosted background (ClearFactor): iOS's strength at
 // the default, thinning to 35% at More Clear.
-static float LockFrostOpacity(void) { return (float)ClearFactorMin(0.09); }
+static float LockFrostOpacity(void) { return (float)ClearFactorMin(0.12); }
 static char kLockWidgetBlurKey;
 static void UpdateLockBlur(UIView *host, CGRect frame, CGFloat radius, BOOL want) {
     CALayer *box = objc_getAssociatedObject(host, &kLockWidgetBlurKey);
