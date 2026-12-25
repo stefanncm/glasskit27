@@ -446,6 +446,8 @@ static double ClearFactorFor(UIView *v) {
     NSNumber *a = objc_getAssociatedObject(v, &kAreaKey);
     int area = a ? a.intValue : (v.window ? AreaForView(v) : LGAreaUnknown);
     if (area == LGAreaDock) return ClearFactor();
+    // Menus measured 55% darker at 35%: 6% brings them to the dock's level.
+    if (area == LGAreaMenu) return ClearFactorMin(0.06);
     // An open folder's panel already measures like the dock. A folder icon's
     // background (blurred-wallpaper glass) measured about three times darker.
     if (area == LGAreaFolder) {
