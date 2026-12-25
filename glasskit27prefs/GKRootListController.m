@@ -146,6 +146,9 @@ static NSString *GKPercent(UISlider *slider) {
 - (void)addValueLabelTo:(UITableViewCell *)cell {
     UISlider *slider = GKFindSlider(cell.contentView);
     if (!slider) return;
+    // Settings sliders report their value only when let go; report it while
+    // dragging too, so the number follows the thumb.
+    slider.continuous = YES;
     [slider removeTarget:self action:@selector(sliderMoved:) forControlEvents:UIControlEventValueChanged];
     [slider addTarget:self action:@selector(sliderMoved:) forControlEvents:UIControlEventValueChanged];
     NSIndexPath *ip = [self.table indexPathForCell:cell];
