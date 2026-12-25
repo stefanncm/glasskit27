@@ -47,8 +47,6 @@
 			<integer>100</integer>
 			<key>min</key>
 			<integer>0</integer>
-			<key>showValue</key>
-			<false/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -73,8 +71,6 @@
 			<integer>100</integer>
 			<key>min</key>
 			<integer>0</integer>
-			<key>showValue</key>
-			<false/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -277,8 +273,6 @@
 			<integer>100</integer>
 			<key>min</key>
 			<integer>0</integer>
-			<key>showValue</key>
-			<false/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -303,8 +297,6 @@
 			<integer>100</integer>
 			<key>min</key>
 			<integer>0</integer>
-			<key>showValue</key>
-			<false/>
 		</dict>
 		<dict>
 			<key>cell</key>

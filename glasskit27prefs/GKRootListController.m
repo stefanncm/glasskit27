@@ -119,7 +119,60 @@ static UIColor *NamedTint(NSString *name) {
                ![cell.accessoryView isKindOfClass:UISwitch.class] && ![cell.accessoryView isKindOfClass:UISlider.class]) {
         cell.accessoryView = nil;   // a reused cell that showed the swatch before
     }
+    [self addValueLabelTo:cell];
     return cell;
+}
+
+// Each slider shows its value (0 to 100%) on the right, updated as it moves.
+static UISlider *GKFindSlider(UIView *v) {
+    if ([v isKindOfClass:UISlider.class]) return (UISlider *)v;
+    for (UIView *s in v.subviews) { UISlider *f = GKFindSlider(s); if (f) return f; }
+    return nil;
+}
+
+- (void)addValueLabelTo:(UITableViewCell *)cell {
+    UISlider *slider = GKFindSlider(cell.contentView);
+    UILabel *label = (UILabel *)[cell.contentView viewWithTag:4927];
+    if (!slider) { [label removeFromSuperview]; return; }
+    if (!label) {
+        label = [UILabel new];
+        label.tag = 4927;
+        label.font = [UIFont monospacedDigitSystemFontOfSize:15 weight:UIFontWeightMedium];
+        label.textColor = UIColor.secondaryLabelColor;
+        label.textAlignment = NSTextAlignmentRight;
+        label.translatesAutoresizingMaskIntoConstraints = NO;
+        [cell.contentView addSubview:label];
+        [NSLayoutConstraint activateConstraints:@[
+            [label.trailingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.trailingAnchor],
+            [label.centerYAnchor constraintEqualToAnchor:slider.centerYAnchor],
+            [label.widthAnchor constraintEqualToConstant:48],
+        ]];
+    }
+    [slider removeTarget:self action:@selector(sliderMoved:) forControlEvents:UIControlEventValueChanged];
+    [slider addTarget:self action:@selector(sliderMoved:) forControlEvents:UIControlEventValueChanged];
+    [self updateValueLabel:label slider:slider];
+    // keep the slider clear of the label
+    CGRect f = slider.frame;
+    CGFloat right = cell.contentView.bounds.size.width - cell.contentView.layoutMargins.right - 56;
+    if (f.size.width > 0 && CGRectGetMaxX(f) > right) { f.size.width = right - f.origin.x; slider.frame = f; }
+}
+
+- (void)updateValueLabel:(UILabel *)label slider:(UISlider *)slider {
+    float range = slider.maximumValue - slider.minimumValue;
+    int pct = range > 0 ? (int)lroundf((slider.value - slider.minimumValue) / range * 100.f) : 0;
+    label.text = [NSString stringWithFormat:@"%d%%", pct];
+}
+
+- (void)sliderMoved:(UISlider *)slider {
+    UIView *v = slider;
+    while (v && ![v isKindOfClass:UITableViewCell.class]) v = v.superview;
+    UILabel *label = (UILabel *)[((UITableViewCell *)v).contentView viewWithTag:4927];
+    if (label) [self updateValueLabel:label slider:slider];
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    for (UITableViewCell *cell in self.table.visibleCells) [self addValueLabelTo:cell];
 }
 
 @end
