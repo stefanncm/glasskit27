@@ -472,12 +472,16 @@ static BOOL ClearApplies(UIView *v) {
         // Only a module's background, never a slider's fill.
         UIView *container = CCContainerOf(v);
         if (!container || !gAreaOn[LGAreaCC] || !IsCCTrack(v, container)) return NO;
-        // Never inside a slider: brightness and volume draw their white fill
-        // with a material of the same shape, which must keep iOS's look.
+        // Inside a slider (brightness, volume, the flashlight button): thin its
+        // background track like the other buttons, never its white fill. The
+        // track is a material placed directly in a _CCUIBaseSliderContentView;
+        // the fill is a material inside a plain clipping view sized to the value.
+        BOOL inSlider = NO;
         int depth = 0;
         for (UIView *s = v.superview; s && s != container && depth < 12; s = s.superview, depth++)
-            if ([NSStringFromClass(s.class) containsString:@"Slider"]) return NO;
-        return YES;
+            if ([NSStringFromClass(s.class) containsString:@"Slider"]) { inSlider = YES; break; }
+        if (!inSlider) return YES;
+        return [NSStringFromClass(v.superview.class) containsString:@"SliderContentView"];
     }
     return area == LGAreaUnknown || area == LGAreaOther || gAreaOn[area];
 }
