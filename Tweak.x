@@ -1422,6 +1422,19 @@ static void KeepLiveLibraryBackground(id overlay) {
 // once the lock screen settles; afterwards they no longer read as a blur, and the
 // generic hook took the glass off again a second after a respring. Give the
 // background its round glass here instead, whatever its effects are.
+// iOS re-adds the blur and tint layers when it rebuilds the effects, on top of
+// the glass; keep the glass directly beneath the content layer, i.e. above them.
+static void KeepGlassAboveBlur(UIVisualEffectView *bg) {
+    CALayer *decor = objc_getAssociatedObject(bg, &kDecorKey);
+    CALayer *content = bg.contentView.layer;
+    if (!decor || decor.superlayer != bg.layer || content.superlayer != bg.layer) return;
+    NSArray *subs = bg.layer.sublayers;
+    NSUInteger mine = [subs indexOfObject:decor], ci = [subs indexOfObject:content];
+    if (mine != NSNotFound && ci != NSNotFound && mine + 1 == ci) return;
+    [decor removeFromSuperlayer];
+    [bg.layer insertSublayer:decor below:content];
+}
+
 static void DecorateCoverSheetButton(UIView *button) {
     Ivar iv = class_getInstanceVariable(object_getClass(button), "_backgroundEffectView");
     UIView *bg = iv ? object_getIvar(button, iv) : nil;
@@ -1430,6 +1443,7 @@ static void DecorateCoverSheetButton(UIView *button) {
     CGSize sz = bg.bounds.size;
     if (!bg.window || !gEnabled || !gAreaOn[LGAreaOther] || sz.width < 24 || sz.height < 24) { RemoveDecor(bg); return; }
     ApplyDecor(bg, &kDecorKey, bg.layer, bg.bounds, MIN(sz.width, sz.height) / 2, ((UIVisualEffectView *)bg).contentView.layer, nil, NO);
+    KeepGlassAboveBlur((UIVisualEffectView *)bg);
 }
 
 %group CoverSheetButtons
@@ -1514,7 +1528,7 @@ static void DecorateMenu(UIView *menu, CGFloat fallbackRadius) {
 
 - (void)layoutSubviews {
     %orig;
-    if (objc_getAssociatedObject(self, &kManagedDecorKey)) return;   // a lock screen button's (see below)
+    if (objc_getAssociatedObject(self, &kManagedDecorKey)) { KeepGlassAboveBlur(self); return; }   // a lock screen button's (see below)
     if (IsBlurView(self)) UpdateDecor(self, self.contentView.layer);
     else RemoveDecor(self);
 }
