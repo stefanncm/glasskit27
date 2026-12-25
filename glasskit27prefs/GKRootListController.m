@@ -123,56 +123,74 @@ static UIColor *NamedTint(NSString *name) {
     return cell;
 }
 
-// Each slider shows its value (0 to 100%) on the right, updated as it moves.
+// Each slider shows its value (0 to 100%) at the right end of its section's
+// title line (for example "LIQUID GLASS          50%"), updated as it moves.
 static UISlider *GKFindSlider(UIView *v) {
     if ([v isKindOfClass:UISlider.class]) return (UISlider *)v;
     for (UIView *s in v.subviews) { UISlider *f = GKFindSlider(s); if (f) return f; }
     return nil;
 }
 
+static NSString *GKPercent(UISlider *slider) {
+    float range = slider.maximumValue - slider.minimumValue;
+    int pct = range > 0 ? (int)lroundf((slider.value - slider.minimumValue) / range * 100.f) : 0;
+    return [NSString stringWithFormat:@"%d%%", pct];
+}
+
+- (UISlider *)sliderInSection:(NSInteger)section {
+    if (section >= [self.table numberOfSections] || [self.table numberOfRowsInSection:section] == 0) return nil;
+    UITableViewCell *cell = [self.table cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:section]];
+    return cell ? GKFindSlider(cell.contentView) : nil;
+}
+
 - (void)addValueLabelTo:(UITableViewCell *)cell {
     UISlider *slider = GKFindSlider(cell.contentView);
-    UILabel *label = (UILabel *)[cell.contentView viewWithTag:4927];
+    if (!slider) return;
+    [slider removeTarget:self action:@selector(sliderMoved:) forControlEvents:UIControlEventValueChanged];
+    [slider addTarget:self action:@selector(sliderMoved:) forControlEvents:UIControlEventValueChanged];
+    NSIndexPath *ip = [self.table indexPathForCell:cell];
+    if (ip) [self updateHeaderForSection:ip.section slider:slider];
+}
+
+- (void)updateHeaderForSection:(NSInteger)section slider:(UISlider *)slider {
+    UITableViewHeaderFooterView *header = [self.table headerViewForSection:section];
+    if (![header isKindOfClass:UITableViewHeaderFooterView.class]) return;
+    UILabel *label = (UILabel *)[header.contentView viewWithTag:4927];
     if (!slider) { [label removeFromSuperview]; return; }
     if (!label) {
         label = [UILabel new];
         label.tag = 4927;
-        label.font = [UIFont monospacedDigitSystemFontOfSize:15 weight:UIFontWeightMedium];
-        label.textColor = UIColor.secondaryLabelColor;
         label.textAlignment = NSTextAlignmentRight;
         label.translatesAutoresizingMaskIntoConstraints = NO;
-        [cell.contentView addSubview:label];
-        [NSLayoutConstraint activateConstraints:@[
-            [label.trailingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.trailingAnchor],
-            [label.centerYAnchor constraintEqualToAnchor:slider.centerYAnchor],
-            [label.widthAnchor constraintEqualToConstant:48],
-        ]];
+        [header.contentView addSubview:label];
+        UILabel *title = header.textLabel;
+        NSMutableArray *c = [@[
+            [label.trailingAnchor constraintEqualToAnchor:header.contentView.layoutMarginsGuide.trailingAnchor],
+            [label.widthAnchor constraintEqualToConstant:60],
+        ] mutableCopy];
+        if (title.superview) [c addObject:[label.firstBaselineAnchor constraintEqualToAnchor:title.firstBaselineAnchor]];
+        else [c addObject:[label.bottomAnchor constraintEqualToAnchor:header.contentView.bottomAnchor constant:-6]];
+        [NSLayoutConstraint activateConstraints:c];
     }
-    [slider removeTarget:self action:@selector(sliderMoved:) forControlEvents:UIControlEventValueChanged];
-    [slider addTarget:self action:@selector(sliderMoved:) forControlEvents:UIControlEventValueChanged];
-    [self updateValueLabel:label slider:slider];
-    // keep the slider clear of the label
-    CGRect f = slider.frame;
-    CGFloat right = cell.contentView.bounds.size.width - cell.contentView.layoutMargins.right - 56;
-    if (f.size.width > 0 && CGRectGetMaxX(f) > right) { f.size.width = right - f.origin.x; slider.frame = f; }
+    UILabel *title = header.textLabel;
+    label.font = title.font ?: [UIFont systemFontOfSize:13];
+    label.textColor = title.textColor ?: UIColor.secondaryLabelColor;
+    label.text = GKPercent(slider);
 }
 
-- (void)updateValueLabel:(UILabel *)label slider:(UISlider *)slider {
-    float range = slider.maximumValue - slider.minimumValue;
-    int pct = range > 0 ? (int)lroundf((slider.value - slider.minimumValue) / range * 100.f) : 0;
-    label.text = [NSString stringWithFormat:@"%d%%", pct];
+- (void)tableView:(UITableView *)tableView willDisplayHeaderView:(UIView *)view forSection:(NSInteger)section {
+    if ([super respondsToSelector:@selector(tableView:willDisplayHeaderView:forSection:)])
+        [super tableView:tableView willDisplayHeaderView:view forSection:section];
+    UISlider *slider = [self sliderInSection:section];
+    dispatch_async(dispatch_get_main_queue(), ^{ [self updateHeaderForSection:section slider:[self sliderInSection:section]]; });
+    (void)slider;
 }
 
 - (void)sliderMoved:(UISlider *)slider {
     UIView *v = slider;
     while (v && ![v isKindOfClass:UITableViewCell.class]) v = v.superview;
-    UILabel *label = (UILabel *)[((UITableViewCell *)v).contentView viewWithTag:4927];
-    if (label) [self updateValueLabel:label slider:slider];
-}
-
-- (void)viewDidLayoutSubviews {
-    [super viewDidLayoutSubviews];
-    for (UITableViewCell *cell in self.table.visibleCells) [self addValueLabelTo:cell];
+    NSIndexPath *ip = v ? [self.table indexPathForCell:(UITableViewCell *)v] : nil;
+    if (ip) [self updateHeaderForSection:ip.section slider:slider];
 }
 
 @end
