@@ -1035,7 +1035,28 @@ static void RetryWidgetLater(UIView *iconView) {
     });
 }
 
+// The App Library's category boxes draw their dark background with a plain
+// tinted layer (SBHLibraryCategoryPodBackgroundView), not a blur. At More Clear
+// it measured about four times darker than the dock: fade it to a quarter.
+static UIView *FindView(UIView *v, BOOL (^match)(UIView *));
+static char kPodAlphaKey;
+static void ApplyClearToLibraryPods(UIView *iconView) {
+    if (![NSStringFromClass(iconView.class) containsString:@"LibraryPod"]) return;
+    UIView *bg = FindView(iconView, ^BOOL(UIView *x) { return [NSStringFromClass(x.class) isEqualToString:@"SBHLibraryCategoryPodBackgroundView"]; });
+    if (!bg) return;
+    NSNumber *orig = objc_getAssociatedObject(bg, &kPodAlphaKey);
+    if (gEnabled && gAreaOn[LGAreaWidget] && gGlass < 0.5f) {
+        if (!orig) { orig = @(bg.alpha); objc_setAssociatedObject(bg, &kPodAlphaKey, orig, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+        CGFloat want = orig.doubleValue * ClearFactorMin(0.25);
+        if (fabs(bg.alpha - want) > 0.002) bg.alpha = want;
+    } else if (orig) {
+        bg.alpha = orig.doubleValue;
+        objc_setAssociatedObject(bg, &kPodAlphaKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
 static void DecorateWidget(UIView *iconView) {
+    ApplyClearToLibraryPods(iconView);
     id icon = [iconView respondsToSelector:@selector(icon)] ? [iconView performSelector:@selector(icon)] : nil;
     NSString *iconClass = icon ? NSStringFromClass([icon class]) : @"";
     // Widgets, and the App Library's category boxes, which are large icons too
@@ -1088,7 +1109,7 @@ static void DecorateWidget(UIView *iconView) {
 static void Refresh(UIView *v) {
     for (UIView *s in v.subviews) Refresh(s);
     NSString *n = NSStringFromClass(v.class);
-    if (IsMaterial(v) || [n containsString:@"DockView"] || [n isEqualToString:@"SBIconView"] || [n hasPrefix:@"CCUIContentModule"] ||
+    if (IsMaterial(v) || [n containsString:@"DockView"] || [n isEqualToString:@"SBIconView"] || [n containsString:@"LibraryPodIconView"] || [n hasPrefix:@"CCUIContentModule"] ||
         [n containsString:@"CoverSheetButton"] || [n hasPrefix:@"CSQuickActions"] || [n hasPrefix:@"CHUISWidgetHost"]) [v setNeedsLayout];
     // Blur strength changes (widgets page / App Library sliders) apply right away.
     NSNumber *raw = objc_getAssociatedObject(v, &kRawWeightingKey);
@@ -1918,7 +1939,15 @@ static void DecorateMenu(UIView *menu, CGFloat fallbackRadius) {
     }
     if (IsBlurView(self)) UpdateDecor(self, self.contentView.layer);
     else RemoveDecor(self);
-    ApplyClearToEffectView(self, objc_getAssociatedObject(self, &kDecorKey) != nil);
+    // Menus carry the glass edge on the view around the blur, not on the blur.
+    BOOL menuBlur = NO;
+    if (!objc_getAssociatedObject(self, &kDecorKey) && self.window) {
+        NSNumber *a = objc_getAssociatedObject(self, &kAreaKey);
+        CGSize scr = UIScreen.mainScreen.bounds.size;
+        menuBlur = (a ? a.intValue : AreaForView(self)) == LGAreaMenu &&
+                   self.bounds.size.width < scr.width * 0.9 && self.bounds.size.height < scr.height * 0.9;
+    }
+    ApplyClearToEffectView(self, objc_getAssociatedObject(self, &kDecorKey) != nil || menuBlur);
 }
 
 - (void)didMoveToWindow {
