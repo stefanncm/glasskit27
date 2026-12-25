@@ -435,38 +435,44 @@ static BOOL IsCCTrack(UIView *v, UIView *container) {
 static BOOL gSettingWeighting;
 static char kClearedBackdropKey;
 static double ClearFactorMin(double lo) { return gGlass < 0.5f ? lo + (1.0 - lo) * (gGlass / 0.5f) : 1.0; }
-static double ClearFactor(void) { return ClearFactorMin(0.58); }
+static double ClearFactor(void) { return ClearFactorMin(0.77); }
 
 // How far a background thins at More Clear, so they all end up equally clear.
 // The dock and the widgets page use a light material: 35% of it matches. The
 // others (notifications, Control Center, App Library, folders, lock screen
 // widgets and buttons) use a much heavier one: at 35% they measured about four
 // times darker than the dock, so they thin to 9%.
+static char kSharedMaterialKey;
 static double ClearFactorFor(UIView *v) {
     NSNumber *a = objc_getAssociatedObject(v, &kAreaKey);
     int area = a ? a.intValue : (v.window ? AreaForView(v) : LGAreaUnknown);
     if (area == LGAreaDock) return ClearFactor();
     // Menus measured 55% darker at 35%: 6% brings them to the dock's level.
-    if (area == LGAreaMenu) return ClearFactorMin(0.10);
+    if (area == LGAreaMenu) return ClearFactorMin(0.13);
     // An open folder's panel already measures like the dock. A folder icon's
     // background (blurred-wallpaper glass) measured about three times darker.
     // Notifications (and the lock screen glass that copies them) measured 12%
     // darker at 9% strength against the dock's 9%: a little less still.
-    if (area == LGAreaNotif) return ClearFactorMin(0.12);
+    // GlassKit 27's own copies on the lock screen buttons and widgets measured
+    // lighter (6%) than real notifications (15%) at the same strength.
+    if (area == LGAreaNotif && objc_getAssociatedObject(v, &kSharedMaterialKey)) return ClearFactorMin(0.40);
+    if (area == LGAreaNotif) return ClearFactorMin(0.16);
+    // Control Center buttons measured only 7% darker at 18%.
+    if (area == LGAreaCC) return ClearFactorMin(0.50);
     // A folder icon's own blur measured 28% darker at 35%, like the heavy ones.
-    if (area == LGAreaFolder && [NSStringFromClass(v.superview.class) containsString:@"FolderIconImageView"]) return ClearFactorMin(0.19);
+    if (area == LGAreaFolder && [NSStringFromClass(v.superview.class) containsString:@"FolderIconImageView"]) return ClearFactorMin(0.15);
     if (area == LGAreaFolder) {
         static Class wp; static dispatch_once_t once;
         dispatch_once(&once, ^{ wp = objc_getClass("SBWallpaperEffectView"); });
-        return (wp && [v isKindOfClass:wp]) ? ClearFactorMin(0.19) : ClearFactor();
+        return (wp && [v isKindOfClass:wp]) ? ClearFactorMin(0.15) : ClearFactor();
     }
     if (area == LGAreaWidget) {
         int depth = 0;
         for (UIView *s = v.superview; s && depth < 20; s = s.superview, depth++)
-            if ([NSStringFromClass(s.class) containsString:@"Library"]) return ClearFactorMin(0.18);
+            if ([NSStringFromClass(s.class) containsString:@"Library"]) return ClearFactorMin(0.24);
         return ClearFactor();
     }
-    return ClearFactorMin(0.18);
+    return ClearFactorMin(0.24);
 }
 
 static BOOL ClearApplies(UIView *v) {
@@ -548,7 +554,7 @@ static void ApplyClearToWallpaperGlass(UIView *v, BOOL decorated) {
 // Lock screen widgets and the flashlight/camera buttons get a real copy of the
 // material notifications use (its recipe is read from a notification), so the
 // Liquid Glass slider, the tint and the edges treat all three exactly alike.
-static char kSharedMaterialKey, kSharedTintKey, kWidgetMaterialKey, kButtonMaterialKey;
+static char kSharedTintKey, kWidgetMaterialKey, kButtonMaterialKey;
 static long long gNotifRecipe = -1, gNotifConfig = -1;
 static BOOL OnLockScreenAncestor(UIView *v) {
     int depth = 0;
@@ -1066,7 +1072,7 @@ static void ApplyClearToLibraryPods(UIView *iconView) {
     NSNumber *orig = objc_getAssociatedObject(bg, &kPodAlphaKey);
     if (gEnabled && gAreaOn[LGAreaWidget] && gGlass < 0.5f) {
         if (!orig) { orig = @(bg.alpha); objc_setAssociatedObject(bg, &kPodAlphaKey, orig, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
-        CGFloat want = orig.doubleValue * ClearFactorMin(0.40);
+        CGFloat want = orig.doubleValue * ClearFactorMin(0.53);
         if (fabs(bg.alpha - want) > 0.002) bg.alpha = want;
     } else if (orig) {
         bg.alpha = orig.doubleValue;
@@ -1792,7 +1798,7 @@ static BOOL OnLockScreen(UIView *v) {
 // same colour and strength as the other glass. (The edges follow Highlights.)
 // Same rule as every other frosted background (ClearFactor): iOS's strength at
 // the default, thinning to 35% at More Clear.
-static float LockFrostOpacity(void) { return (float)ClearFactorMin(0.12); }
+static float LockFrostOpacity(void) { return (float)ClearFactorMin(0.16); }
 static char kLockWidgetBlurKey;
 static void UpdateLockBlur(UIView *host, CGRect frame, CGFloat radius, BOOL want) {
     CALayer *box = objc_getAssociatedObject(host, &kLockWidgetBlurKey);
