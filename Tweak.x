@@ -434,7 +434,26 @@ static BOOL IsCCTrack(UIView *v, UIView *container) {
 // a strength, because many backgrounds (notifications, banners) get theirs once.
 static BOOL gSettingWeighting;
 static char kClearedBackdropKey;
-static double ClearFactor(void) { return gGlass < 0.5f ? 0.35 + 0.65 * (gGlass / 0.5f) : 1.0; }
+static double ClearFactorMin(double lo) { return gGlass < 0.5f ? lo + (1.0 - lo) * (gGlass / 0.5f) : 1.0; }
+static double ClearFactor(void) { return ClearFactorMin(0.35); }
+
+// How far a background thins at More Clear, so they all end up equally clear.
+// The dock and the widgets page use a light material: 35% of it matches. The
+// others (notifications, Control Center, App Library, folders, lock screen
+// widgets and buttons) use a much heavier one: at 35% they measured about four
+// times darker than the dock, so they thin to 9%.
+static double ClearFactorFor(UIView *v) {
+    NSNumber *a = objc_getAssociatedObject(v, &kAreaKey);
+    int area = a ? a.intValue : (v.window ? AreaForView(v) : LGAreaUnknown);
+    if (area == LGAreaDock) return ClearFactor();
+    if (area == LGAreaWidget) {
+        int depth = 0;
+        for (UIView *s = v.superview; s && depth < 20; s = s.superview, depth++)
+            if ([NSStringFromClass(s.class) containsString:@"Library"]) return ClearFactorMin(0.09);
+        return ClearFactor();
+    }
+    return ClearFactorMin(0.09);
+}
 
 static BOOL ClearApplies(UIView *v) {
     if (!gEnabled) return NO;
@@ -455,7 +474,7 @@ static void ApplyClearWeighting(UIView *v) {
     double cur = ((double (*)(id, SEL))objc_msgSend)(v, get);
     NSNumber *raw = objc_getAssociatedObject(v, &kRawWeightingKey);
     if (!raw) { raw = @(cur); objc_setAssociatedObject(v, &kRawWeightingKey, raw, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
-    double want = raw.doubleValue * (ClearApplies(v) ? ClearFactor() : 1.0);
+    double want = raw.doubleValue * (ClearApplies(v) ? ClearFactorFor(v) : 1.0);
     if (fabs(cur - want) < 0.002) return;
     gSettingWeighting = YES;
     ((void (*)(id, SEL, double))objc_msgSend)(v, @selector(setWeighting:), want);
@@ -474,7 +493,7 @@ static void ApplyClearToEffectView(UIView *v, BOOL decorated) {
         NSNumber *orig = objc_getAssociatedObject(s, &kOrigAlphaKey);
         if (on) {
             if (!orig) { orig = @(s.alpha); objc_setAssociatedObject(s, &kOrigAlphaKey, orig, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
-            CGFloat want = orig.doubleValue * ClearFactor();
+            CGFloat want = orig.doubleValue * ClearFactorFor(v);
             if (fabs(s.alpha - want) > 0.002) s.alpha = want;
         } else if (orig) {
             s.alpha = orig.doubleValue;
@@ -491,7 +510,7 @@ static void ApplyClearToWallpaperGlass(UIView *v, BOOL decorated) {
         NSNumber *orig = objc_getAssociatedObject(s, &kOrigAlphaKey);
         if (on) {
             if (!orig) { orig = @(s.alpha); objc_setAssociatedObject(s, &kOrigAlphaKey, orig, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
-            CGFloat want = orig.doubleValue * ClearFactor();
+            CGFloat want = orig.doubleValue * ClearFactorFor(v);
             if (fabs(s.alpha - want) > 0.002) s.alpha = want;
         } else if (orig) {
             s.alpha = orig.doubleValue;
@@ -1446,7 +1465,7 @@ static void DebugScan(void) {
     int page = gEnabled ? HomeBackdropKind(self) : 0;
     if (page == 1) { %orig(weighting * gTodayBlur); return; }
     if (page == 2) { %orig(weighting * gLibraryBlur); return; }
-    if (ClearApplies((UIView *)self)) weighting *= ClearFactor();
+    if (ClearApplies((UIView *)self)) weighting *= ClearFactorFor((UIView *)self);
     %orig(weighting);
 }
 
@@ -1686,7 +1705,7 @@ static BOOL OnLockScreen(UIView *v) {
 // same colour and strength as the other glass. (The edges follow Highlights.)
 // Same rule as every other frosted background (ClearFactor): iOS's strength at
 // the default, thinning to 35% at More Clear.
-static float LockFrostOpacity(void) { return (float)ClearFactor(); }
+static float LockFrostOpacity(void) { return (float)ClearFactorMin(0.09); }
 static char kLockWidgetBlurKey;
 static void UpdateLockBlur(UIView *host, CGRect frame, CGFloat radius, BOOL want) {
     CALayer *box = objc_getAssociatedObject(host, &kLockWidgetBlurKey);
