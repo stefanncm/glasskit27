@@ -455,19 +455,26 @@ static void ApplyClearWeighting(UIView *v) {
     gSettingWeighting = NO;
 }
 
-// UIKit blur views have no strength to scale: fade their blur layer instead.
+// UIKit blur views have no strength to scale: fade their blur and tint layers
+// together instead (a material's strength thins both), keeping the content.
+static char kOrigAlphaKey;
 static void ApplyClearToEffectView(UIView *v, BOOL decorated) {
-    UIView *backdrop = nil;
-    for (UIView *s in v.subviews) if ([NSStringFromClass(s.class) containsString:@"VisualEffectBackdropView"]) { backdrop = s; break; }
-    if (!backdrop) return;
     BOOL on = decorated && ClearApplies(v) && gGlass < 0.5f;
-    if (on) {
-        backdrop.alpha = ClearFactor();
-        objc_setAssociatedObject(v, &kClearedBackdropKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    } else if (objc_getAssociatedObject(v, &kClearedBackdropKey)) {
-        backdrop.alpha = 1;
-        objc_setAssociatedObject(v, &kClearedBackdropKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (!on && !objc_getAssociatedObject(v, &kClearedBackdropKey)) return;
+    for (UIView *s in v.subviews) {
+        NSString *n = NSStringFromClass(s.class);
+        if (!([n containsString:@"VisualEffectBackdropView"] || [n containsString:@"VisualEffectSubview"])) continue;
+        NSNumber *orig = objc_getAssociatedObject(s, &kOrigAlphaKey);
+        if (on) {
+            if (!orig) { orig = @(s.alpha); objc_setAssociatedObject(s, &kOrigAlphaKey, orig, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+            CGFloat want = orig.doubleValue * ClearFactor();
+            if (fabs(s.alpha - want) > 0.002) s.alpha = want;
+        } else if (orig) {
+            s.alpha = orig.doubleValue;
+            objc_setAssociatedObject(s, &kOrigAlphaKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
     }
+    objc_setAssociatedObject(v, &kClearedBackdropKey, on ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 // iOS 26/27-style round Control Center modules: single buttons become circles,
@@ -1541,7 +1548,9 @@ static BOOL OnLockScreen(UIView *v) {
 // fully frosted. Instead the frosting fades in from More Clear (none) to the
 // default (full frost), and from there to More Tinted a tint layer grows with the
 // same colour and strength as the other glass. (The edges follow Highlights.)
-static float LockFrostOpacity(void) { return fminf(1.f, gGlass / 0.5f); }
+// Same rule as every other frosted background (ClearFactor): iOS's strength at
+// the default, thinning to 35% at More Clear.
+static float LockFrostOpacity(void) { return (float)ClearFactor(); }
 static char kLockWidgetBlurKey;
 static void UpdateLockBlur(UIView *host, CGRect frame, CGFloat radius, BOOL want) {
     CALayer *box = objc_getAssociatedObject(host, &kLockWidgetBlurKey);
@@ -1582,7 +1591,9 @@ static void UpdateLockBlur(UIView *host, CGRect frame, CGFloat radius, BOOL want
     backdrop.filters = @[blur];
     BOOL dark = host.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     float tintAlpha = gGlass > 0.5f ? (gGlass - 0.5f) / 0.5f * (dark ? 0.45f : 0.55f) : 0;
-    veil.backgroundColor = (dark ? [UIColor colorWithWhite:0.08 alpha:0.04f + tintAlpha] : [UIColor colorWithWhite:1 alpha:0.04f + tintAlpha]).CGColor;
+    // The base veil matches a notification background's own tint, so lock screen
+    // widgets and notifications look alike at every slider position.
+    veil.backgroundColor = (dark ? [UIColor colorWithWhite:0.1 alpha:fminf(1.f, 0.30f + tintAlpha)] : [UIColor colorWithWhite:1 alpha:fminf(1.f, 0.30f + tintAlpha)]).CGColor;
     box.opacity = LockFrostOpacity();
     [CATransaction commit];
     NoHitTesting(box);
