@@ -471,7 +471,13 @@ static BOOL ClearApplies(UIView *v) {
     if (area == LGAreaCC) {
         // Only a module's background, never a slider's fill.
         UIView *container = CCContainerOf(v);
-        return container && gAreaOn[LGAreaCC] && IsCCTrack(v, container);
+        if (!container || !gAreaOn[LGAreaCC] || !IsCCTrack(v, container)) return NO;
+        // Never inside a slider: brightness and volume draw their white fill
+        // with a material of the same shape, which must keep iOS's look.
+        int depth = 0;
+        for (UIView *s = v.superview; s && s != container && depth < 12; s = s.superview, depth++)
+            if ([NSStringFromClass(s.class) containsString:@"Slider"]) return NO;
+        return YES;
     }
     return area == LGAreaUnknown || area == LGAreaOther || gAreaOn[area];
 }
@@ -1142,6 +1148,21 @@ static NSString *DescribeView(UIView *v) {
             }
         }
     }
+    SEL wsel = NSSelectorFromString(@"weighting"), rsel = NSSelectorFromString(@"recipe");
+    if ([v respondsToSelector:wsel]) {
+        [d appendFormat:@" weighting=%.2f", ((double (*)(id, SEL))objc_msgSend)(v, wsel)];
+        NSNumber *raw = objc_getAssociatedObject(v, &kRawWeightingKey);
+        if (raw) [d appendFormat:@" iosWeighting=%.2f", raw.doubleValue];
+        if ([v respondsToSelector:rsel]) [d appendFormat:@" recipe=%lld", ((long long (*)(id, SEL))objc_msgSend)(v, rsel)];
+    }
+    if (IsMaterial(v)) {
+        NSNumber *a = objc_getAssociatedObject(v, &kAreaKey);
+        [d appendFormat:@" area=%@ clears=%@ factor=%.2f", a ?: @"?", ClearApplies(v) ? @"yes" : @"no", ClearFactorFor(v)];
+        if (objc_getAssociatedObject(v, &kSharedMaterialKey)) [d appendString:@" GK27-shared"];
+        if (objc_getAssociatedObject(v, &kDecorKey)) [d appendString:@" GK27-glass"];
+    }
+    if (l.filters.count) [d appendFormat:@" filters=%lu", (unsigned long)l.filters.count];
+    if (l.compositingFilter) [d appendFormat:@" compositing=%@", l.compositingFilter];
     NSMutableArray *subl = [NSMutableArray array];
     for (CALayer *sl in l.sublayers) {
         BOOL isView = NO;
@@ -1163,6 +1184,13 @@ static void DumpLayers(CALayer *l, int depth, int maxDepth, NSMutableString *out
         NSStringFromClass(l.class), l.name.length ? [NSString stringWithFormat:@"(%@)", l.name] : @"", NSStringFromCGRect(l.frame), l.opacity];
     if (l.hidden) [d appendString:@" HIDDEN"];
     if (l.masksToBounds) [d appendString:@" masksToBounds"];
+    if (l.filters.count) {
+        NSMutableArray *fn = [NSMutableArray array];
+        for (id f in l.filters) { id n = [f respondsToSelector:@selector(name)] ? [f valueForKey:@"name"] : nil; [fn addObject:n ?: NSStringFromClass([f class])]; }
+        [d appendFormat:@" filters=[%@]", [fn componentsJoinedByString:@","]];
+    }
+    if (l.compositingFilter) [d appendFormat:@" compositing=%@", l.compositingFilter];
+    if (l.backgroundColor) [d appendFormat:@" bg=%@", [UIColor colorWithCGColor:l.backgroundColor]];
     if (l.cornerRadius > 0) [d appendFormat:@" radius=%.1f", l.cornerRadius];
     if (!CGAffineTransformIsIdentity(l.affineTransform)) [d appendFormat:@" transform=%@", NSStringFromCGAffineTransform(l.affineTransform)];
     if (l.mask) {
@@ -1324,6 +1352,16 @@ static void DebugScan(void) {
     DebugLockWidgets();
     DebugIcons();
     DebugHomePage();
+    if (![gDebugSeen containsObject:@"library pod"]) {
+        for (UIWindow *w in AllWindows()) {
+            if (w.hidden) continue;
+            UIView *pod = FindView(w, ^BOOL(UIView *x) { NSString *n = NSStringFromClass(x.class); return [n containsString:@"Library"] && [n containsString:@"Pod"] && x.window && x.bounds.size.width > 60; });
+            if (!pod) continue;
+            [gDebugSeen addObject:@"library pod"];
+            WriteDebug([NSString stringWithFormat:@"App Library box (%@)", NSStringFromClass(pod.class)], pod.superview ?: pod, pod);
+            break;
+        }
+    }
     if (gDebugMenus >= 3 && gDebugSliders >= 8) return;
     for (UIWindow *w in AllWindows()) {
         if (w.hidden) continue;
