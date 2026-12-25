@@ -139,6 +139,7 @@ static int HomeBackdropKind(UIView *v) {
 }
 
 static char kRawWeightingKey;
+static char kManagedDecorKey;   // glass drawn by a dedicated hook; the generic effect-view hook leaves it alone
 
 // ------------------------------------------------------------- glass decor ---
 
@@ -886,7 +887,8 @@ static void DecorateWidget(UIView *iconView) {
 static void Refresh(UIView *v) {
     for (UIView *s in v.subviews) Refresh(s);
     NSString *n = NSStringFromClass(v.class);
-    if (IsMaterial(v) || [n containsString:@"DockView"] || [n isEqualToString:@"SBIconView"] || [n hasPrefix:@"CCUIContentModule"]) [v setNeedsLayout];
+    if (IsMaterial(v) || [n containsString:@"DockView"] || [n isEqualToString:@"SBIconView"] || [n hasPrefix:@"CCUIContentModule"] ||
+        [n containsString:@"CoverSheetButton"] || [n hasPrefix:@"CSQuickActions"]) [v setNeedsLayout];
     // Blur strength changes (widgets page / App Library sliders) apply right away.
     NSNumber *raw = objc_getAssociatedObject(v, &kRawWeightingKey);
     if (raw && [v respondsToSelector:@selector(setWeighting:)]) ((void (*)(id, SEL, double))objc_msgSend)(v, @selector(setWeighting:), raw.doubleValue);
@@ -1086,9 +1088,29 @@ static void DebugIcons(void) {
     [h closeFile];
 }
 
+static BOOL IsBlurView(UIVisualEffectView *v);
+static void DebugCoverSheetButton(void) {
+    if ([gDebugSeen containsObject:@"coversheet button"]) return;
+    Class c = objc_getClass("UICoverSheetButton");
+    if (!c) return;
+    for (UIWindow *w in AllWindows()) {
+        if (w.hidden) continue;
+        UIView *b = FindView(w, ^BOOL(UIView *x) { return [x isKindOfClass:c] && x.window; });
+        if (!b) continue;
+        [gDebugSeen addObject:@"coversheet button"];
+        Ivar iv = class_getInstanceVariable(c, "_backgroundEffectView");
+        UIVisualEffectView *bg = iv ? object_getIvar(b, iv) : nil;
+        SEL sel = NSSelectorFromString(@"backgroundEffects");
+        id effects = [bg respondsToSelector:sel] ? ((id (*)(id, SEL))objc_msgSend)(bg, sel) : nil;
+        WriteDebug([NSString stringWithFormat:@"lock screen button (effect %@, background effects %@, counts as blur %d)", bg.effect, effects, bg ? IsBlurView(bg) : -1], b, bg ?: b);
+        return;
+    }
+}
+
 static void DebugScan(void) {
     static __weak UIView *lastMenu;
     if (!gDebugSeen) gDebugSeen = [NSMutableSet set];
+    DebugCoverSheetButton();
     DebugIcons();
     DebugHomePage();
     if (gDebugMenus >= 3 && gDebugSliders >= 8) return;
@@ -1395,6 +1417,29 @@ static void KeepLiveLibraryBackground(id overlay) {
 %end
 %end
 
+// The lock screen's flashlight and camera buttons (UICoverSheetButton). Their round
+// background is a blur view whose effects iOS rebuilds from the screen brightness
+// once the lock screen settles; afterwards they no longer read as a blur, and the
+// generic hook took the glass off again a second after a respring. Give the
+// background its round glass here instead, whatever its effects are.
+static void DecorateCoverSheetButton(UIView *button) {
+    Ivar iv = class_getInstanceVariable(object_getClass(button), "_backgroundEffectView");
+    UIView *bg = iv ? object_getIvar(button, iv) : nil;
+    if (![bg isKindOfClass:UIVisualEffectView.class]) return;
+    objc_setAssociatedObject(bg, &kManagedDecorKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    CGSize sz = bg.bounds.size;
+    if (!bg.window || !gEnabled || !gAreaOn[LGAreaOther] || sz.width < 24 || sz.height < 24) { RemoveDecor(bg); return; }
+    ApplyDecor(bg, &kDecorKey, bg.layer, bg.bounds, MIN(sz.width, sz.height) / 2, ((UIVisualEffectView *)bg).contentView.layer, nil, NO);
+}
+
+%group CoverSheetButtons
+%hook UICoverSheetButton
+- (void)layoutSubviews { %orig; DecorateCoverSheetButton((UIView *)self); }
+- (void)setSelected:(BOOL)selected { %orig; DecorateCoverSheetButton((UIView *)self); }
+- (void)didMoveToWindow { %orig; DecorateCoverSheetButton((UIView *)self); }
+%end
+%end
+
 %group Widgets
 
 %hook SBIconView
@@ -1469,6 +1514,7 @@ static void DecorateMenu(UIView *menu, CGFloat fallbackRadius) {
 
 - (void)layoutSubviews {
     %orig;
+    if (objc_getAssociatedObject(self, &kManagedDecorKey)) return;   // a lock screen button's (see below)
     if (IsBlurView(self)) UpdateDecor(self, self.contentView.layer);
     else RemoveDecor(self);
 }
@@ -1748,6 +1794,7 @@ static void UpdateClockHands(UIView *view) {
             if (objc_getClass("SBWallpaperEffectView")) %init(SBWallpaperEffect);
             if (objc_getClass("SBDockView")) %init(Dock);
             if (objc_getClass("SBIconView")) %init(Widgets);
+            if (objc_getClass("UICoverSheetButton")) %init(CoverSheetButtons);
             if (objc_getClass("SBHClockApplicationIconImageView")) %init(ClockIcon);
             if (objc_getClass("SBTodayViewController")) %init(TodayPage);
             if (objc_getClass("SBHLibraryViewController")) %init(LibraryPage);
