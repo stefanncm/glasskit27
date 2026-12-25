@@ -44,6 +44,7 @@ static BOOL  gIconsOn = YES;
 static BOOL  gIsSpringBoard = NO;
 static BOOL  gRoundCC = YES;
 static BOOL  gLockWidgets = YES, gLockWidgetsRect = NO;   // glass on lock screen widgets (round / rectangular)
+static float gLockWidgetBlur = 0;   // 0 - 1: frosting behind lock screen widgets
 static float gTodayBlur = 1, gLibraryBlur = 1;   // blur behind the widgets page / App Library, 0..1
 static int   gHomePage = 0;                      // 1 = widgets page on screen, 2 = App Library         // iOS 26/27-style round Control Center modules
 static BOOL  gDebug = NO;            // save menu / Control Center structure to a file
@@ -100,6 +101,7 @@ static void LoadPrefs(void) {
     gRoundCC = PBool(p, @"roundCC", YES);
     gLockWidgets     = PBool(p, @"lockWidgets", YES);
     gLockWidgetsRect = PBool(p, @"lockWidgetsRect", NO);
+    gLockWidgetBlur  = fminf(fmaxf(PFloat(p, @"lockWidgetBlur", 0) / 100.f, 0), 1);
     gTodayBlur   = fminf(fmaxf(PFloat(p, @"todayBlur", 100) / 100.f, 0), 1);
     gLibraryBlur = fminf(fmaxf(PFloat(p, @"libraryBlur", 100) / 100.f, 0), 1);
     gAreaOn[LGAreaApp]    = PBool(p, @"apps", YES);
@@ -1487,6 +1489,52 @@ static BOOL OnLockScreen(UIView *v) {
     }
     return NO;
 }
+// The frosting behind a lock screen widget: a backdrop (blur) layer and a faint
+// white veil, at the bottom of the widget's host view, under its contents.
+// Layers only (no views), and they never take part in hit testing.
+static char kLockWidgetBlurKey;
+static void UpdateLockBlur(UIView *host, CGRect frame, CGFloat radius, BOOL want) {
+    CALayer *box = objc_getAssociatedObject(host, &kLockWidgetBlurKey);
+    if (!want || gLockWidgetBlur <= 0.001f) {
+        [box removeFromSuperlayer]; objc_setAssociatedObject(host, &kLockWidgetBlurKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+    Class backdropClass = NSClassFromString(@"CABackdropLayer"), filterClass = NSClassFromString(@"CAFilter");
+    if (!backdropClass || ![filterClass respondsToSelector:@selector(filterWithType:)]) return;
+    if (!box) {
+        box = [LGPassLayer layer];
+        box.name = @"GK27LockBlur";
+        CALayer *backdrop = [backdropClass layer];
+        backdrop.name = @"blur";
+        [backdrop setValue:@0.5 forKey:@"scale"];
+        CALayer *veil = [CALayer layer];
+        veil.name = @"veil";
+        [box addSublayer:backdrop];
+        [box addSublayer:veil];
+        objc_setAssociatedObject(host, &kLockWidgetBlurKey, box, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (box.superlayer != host.layer || host.layer.sublayers.firstObject != box) {
+        [box removeFromSuperlayer];
+        [host.layer insertSublayer:box atIndex:0];
+    }
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    box.frame = frame;
+    box.cornerRadius = radius;
+    box.masksToBounds = YES;
+    if (@available(iOS 13.0, *)) box.cornerCurve = kCACornerCurveContinuous;
+    CALayer *backdrop = box.sublayers.count > 0 ? box.sublayers[0] : nil, *veil = box.sublayers.count > 1 ? box.sublayers[1] : nil;
+    backdrop.frame = box.bounds;
+    veil.frame = box.bounds;
+    id blur = ((id (*)(id, SEL, NSString *))objc_msgSend)(filterClass, @selector(filterWithType:), @"gaussianBlur");
+    [blur setValue:@(30.0 * gLockWidgetBlur) forKey:@"inputRadius"];
+    [blur setValue:@YES forKey:@"inputNormalizeEdges"];
+    backdrop.filters = @[blur];
+    veil.backgroundColor = [UIColor colorWithWhite:1 alpha:0.03 + 0.09 * gLockWidgetBlur].CGColor;
+    [CATransaction commit];
+    NoHitTesting(box);
+}
+
 static void DecorateLockWidget(UIView *host) {
     if (!OnLockScreen(host)) return;
     CGSize sz = host.bounds.size;
@@ -1495,10 +1543,22 @@ static void DecorateLockWidget(UIView *host) {
     if (!want) {
         CALayer *d = objc_getAssociatedObject(host, &kLockWidgetDecorKey);
         [d removeFromSuperlayer]; objc_setAssociatedObject(host, &kLockWidgetDecorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        UpdateLockBlur(host, CGRectZero, 0, NO);
         return;
     }
-    CGFloat radius = round ? MIN(sz.width, sz.height) / 2 : MIN(16, sz.height / 2);
-    ApplyDecor(host, &kLockWidgetDecorKey, host.layer, host.bounds, radius, nil, nil, YES);
+    // A round widget's own circle is drawn about 9% in from each side of its
+    // host view: put the glass on that circle, not on the host's edge.
+    CGRect frame = host.bounds;
+    CGFloat radius;
+    if (round) {
+        CGFloat d = MIN(sz.width, sz.height) * 0.82;
+        frame = CGRectMake((sz.width - d) / 2, (sz.height - d) / 2, d, d);
+        radius = d / 2;
+    } else {
+        radius = MIN(16, sz.height / 2);
+    }
+    UpdateLockBlur(host, frame, radius, YES);
+    ApplyDecor(host, &kLockWidgetDecorKey, host.layer, frame, radius, nil, nil, YES);
 }
 
 %group LockWidgets
