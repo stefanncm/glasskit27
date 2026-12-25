@@ -132,6 +132,14 @@ static BOOL LGDark(void) {
     return UIScreen.mainScreen.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
 }
 
+// More Tinted: from the middle of the slider to the far right the glass fills
+// in with near-black (in dark and light mode), up to 88% at the end.
+static float MoreTintedAlpha(void) {
+    if (gGlass <= 0.5f) return 0;
+    float t = (gGlass - 0.5f) / 0.5f;
+    return 0.88f * t * (2.f - t) * 0.5f + 0.88f * t * 0.5f;   // eases in, reaches 0.88
+}
+
 static int HomeBackdropKind(UIView *v) {
     if (!gIsSpringBoard) return 0;
     CGSize screen = UIScreen.mainScreen.bounds.size;
@@ -294,7 +302,7 @@ static void ApplyDecor(UIView *owner, const void *key, CALayer *host, CGRect fra
     }
 
     BOOL dark = LGDark();
-    float tintAlpha = gGlass > 0.5f ? (gGlass - 0.5f) / 0.5f * (dark ? 0.45f : 0.55f) : 0;
+    float tintAlpha = MoreTintedAlpha();
     if (overContent) tintAlpha = 0;   // on top of menu rows: never wash out their text
     float hi = gHighlights;
     CGRect b = { CGPointZero, frame.size };
@@ -304,7 +312,7 @@ static void ApplyDecor(UIView *owner, const void *key, CALayer *host, CGRect fra
     decor.frame = frame;
     tint.frame = b; sheen.frame = b; rimLayer.frame = b; rimMask.frame = b;
     tint.cornerRadius = radius; sheen.cornerRadius = radius;
-    tint.backgroundColor = (dark ? [UIColor colorWithWhite:0.08 alpha:tintAlpha] : [UIColor colorWithWhite:1 alpha:tintAlpha]).CGColor;
+    tint.backgroundColor = [UIColor colorWithWhite:0.03 alpha:tintAlpha].CGColor;
     sheen.colors = @[(id)[UIColor colorWithWhite:1 alpha:(dark ? 0.10 : 0.18) * hi * (overContent ? 0.5 : 1)].CGColor, (id)[UIColor colorWithWhite:1 alpha:0].CGColor];
     rimLayer.colors = @[(id)[UIColor colorWithWhite:1 alpha:0.75 * hi].CGColor,
                         (id)[UIColor colorWithWhite:1 alpha:0.12 * hi].CGColor,
@@ -623,10 +631,9 @@ static UIView *PlaceNotifMaterial(UIView *owner, char *key, UIView *parent, UIVi
     CALayer *tint = objc_getAssociatedObject(m, &kSharedTintKey);
     if (!tint) { tint = [LGPassLayer layer]; objc_setAssociatedObject(m, &kSharedTintKey, tint, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
     if (tint.superlayer != m.layer || m.layer.sublayers.lastObject != tint) { [tint removeFromSuperlayer]; [m.layer addSublayer:tint]; }
-    BOOL dark = LGDark();
-    float tintAlpha = gGlass > 0.5f ? (gGlass - 0.5f) / 0.5f * (dark ? 0.45f : 0.55f) : 0;
+    float tintAlpha = MoreTintedAlpha();
     tint.frame = m.bounds;
-    tint.backgroundColor = (dark ? [UIColor colorWithWhite:0.08 alpha:tintAlpha] : [UIColor colorWithWhite:1 alpha:tintAlpha]).CGColor;
+    tint.backgroundColor = [UIColor colorWithWhite:0.03 alpha:tintAlpha].CGColor;
     [CATransaction commit];
     return m;
 }
@@ -1838,10 +1845,10 @@ static void UpdateLockBlur(UIView *host, CGRect frame, CGFloat radius, BOOL want
     [blur setValue:@YES forKey:@"inputNormalizeEdges"];
     backdrop.filters = @[blur];
     BOOL dark = LGDark();
-    float tintAlpha = gGlass > 0.5f ? (gGlass - 0.5f) / 0.5f * (dark ? 0.45f : 0.55f) : 0;
+    float tintAlpha = MoreTintedAlpha();
     // The base veil matches a notification background's own tint, so lock screen
     // widgets and notifications look alike at every slider position.
-    veil.backgroundColor = (dark ? [UIColor colorWithWhite:0.1 alpha:fminf(1.f, 0.30f + tintAlpha)] : [UIColor colorWithWhite:1 alpha:fminf(1.f, 0.30f + tintAlpha)]).CGColor;
+    veil.backgroundColor = (dark ? [UIColor colorWithWhite:0.1 alpha:fminf(0.92f, 0.30f + tintAlpha)] : tintAlpha > 0.30f ? [UIColor colorWithWhite:0.1 alpha:fminf(0.92f, tintAlpha)] : [UIColor colorWithWhite:1 alpha:0.30f - tintAlpha]).CGColor;
     box.opacity = LockFrostOpacity();
     [CATransaction commit];
     NoHitTesting(box);
