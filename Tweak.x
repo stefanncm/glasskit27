@@ -501,6 +501,88 @@ static void ApplyClearToWallpaperGlass(UIView *v, BOOL decorated) {
     objc_setAssociatedObject(v, &kClearedBackdropKey, on ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
+// ------------------------------------------------- notification material ---
+// Lock screen widgets and the flashlight/camera buttons get a real copy of the
+// material notifications use (its recipe is read from a notification), so the
+// Liquid Glass slider, the tint and the edges treat all three exactly alike.
+static char kSharedMaterialKey, kSharedTintKey, kWidgetMaterialKey, kButtonMaterialKey;
+static long long gNotifRecipe = -1, gNotifConfig = -1;
+static BOOL OnLockScreenAncestor(UIView *v) {
+    int depth = 0;
+    for (UIView *s = v.superview; s && depth < 30; s = s.superview, depth++)
+        if ([NSStringFromClass(s.class) containsString:@"CoverSheet"]) return YES;
+    return NO;
+}
+static NSHashTable *gSharedMaterials;
+
+static UIView *NewNotifMaterial(void) {
+    Class mt = objc_getClass("MTMaterialView");
+    long long recipe = gNotifRecipe >= 0 ? gNotifRecipe : 1;   // 1: notifications
+    long long config = gNotifConfig >= 0 ? gNotifConfig : 1;
+    UIView *m = nil;
+    SEL s1 = NSSelectorFromString(@"materialViewWithRecipe:configuration:"), s2 = NSSelectorFromString(@"materialViewWithRecipe:options:");
+    if ([mt respondsToSelector:s1]) m = ((id (*)(id, SEL, long long, long long))objc_msgSend)(mt, s1, recipe, config);
+    else if ([mt respondsToSelector:s2]) m = ((id (*)(id, SEL, long long, unsigned long long))objc_msgSend)(mt, s2, recipe, 2);
+    if (!m) return nil;
+    m.userInteractionEnabled = NO;
+    m.clipsToBounds = YES;
+    objc_setAssociatedObject(m, &kSharedMaterialKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(m, &kAreaKey, @(LGAreaNotif), OBJC_ASSOCIATION_RETAIN_NONATOMIC);   // follows the Notifications switch
+    if (!gSharedMaterials) gSharedMaterials = [NSHashTable weakObjectsHashTable];
+    [gSharedMaterials addObject:m];
+    return m;
+}
+
+// Remembers a notification's recipe; materials made before that are updated.
+static void NoteNotifMaterial(UIView *m) {
+    if (gNotifRecipe >= 0 || !OnLockScreenAncestor(m)) return;
+    SEL r = NSSelectorFromString(@"recipe"), c = NSSelectorFromString(@"configuration");
+    if (![m respondsToSelector:r]) return;
+    gNotifRecipe = ((long long (*)(id, SEL))objc_msgSend)(m, r);
+    if ([m respondsToSelector:c]) gNotifConfig = ((long long (*)(id, SEL))objc_msgSend)(m, c);
+    SEL setR = NSSelectorFromString(@"setRecipe:"), setC = NSSelectorFromString(@"setConfiguration:");
+    for (UIView *x in gSharedMaterials.allObjects) {
+        if (gNotifConfig >= 0 && [x respondsToSelector:setC]) ((void (*)(id, SEL, long long))objc_msgSend)(x, setC, gNotifConfig);
+        if ([x respondsToSelector:setR]) ((void (*)(id, SEL, long long))objc_msgSend)(x, setR, gNotifRecipe);
+    }
+}
+
+// Puts (or removes) the shared material at frame inside parent, below `below`.
+static UIView *PlaceNotifMaterial(UIView *owner, char *key, UIView *parent, UIView *below, CGRect frame, CGFloat radius, BOOL want) {
+    UIView *m = objc_getAssociatedObject(owner, key);
+    if (!want) {
+        [m removeFromSuperview];
+        objc_setAssociatedObject(owner, key, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return nil;
+    }
+    if (!m) {
+        m = NewNotifMaterial();
+        if (!m) return nil;
+        objc_setAssociatedObject(owner, key, m, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (m.superview != parent || (below && parent.subviews.count && [parent.subviews indexOfObject:m] + 1 != [parent.subviews indexOfObject:below]) || (!below && parent.subviews.firstObject != m)) {
+        [m removeFromSuperview];
+        if (below && below.superview == parent) [parent insertSubview:m belowSubview:below];
+        else [parent insertSubview:m atIndex:0];
+    }
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    m.frame = frame;
+    m.layer.cornerRadius = radius;
+    if (@available(iOS 13.0, *)) m.layer.cornerCurve = kCACornerCurveContinuous;
+    // More Tinted: the same tint the other glass gets.
+    CALayer *tint = objc_getAssociatedObject(m, &kSharedTintKey);
+    if (!tint) { tint = [LGPassLayer layer]; objc_setAssociatedObject(m, &kSharedTintKey, tint, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+    if (tint.superlayer != m.layer || m.layer.sublayers.lastObject != tint) { [tint removeFromSuperlayer]; [m.layer addSublayer:tint]; }
+    BOOL dark = LGDark();
+    float tintAlpha = gGlass > 0.5f ? (gGlass - 0.5f) / 0.5f * (dark ? 0.45f : 0.55f) : 0;
+    tint.frame = m.bounds;
+    tint.backgroundColor = (dark ? [UIColor colorWithWhite:0.08 alpha:tintAlpha] : [UIColor colorWithWhite:1 alpha:tintAlpha]).CGColor;
+    [CATransaction commit];
+    return m;
+}
+
+
 // iOS 26/27-style round Control Center modules: single buttons become circles,
 // sliders and wide modules capsules (also when expanded), big tiles rounded
 // squares with large corners. Only the module's outline and the full-size
@@ -1338,8 +1420,11 @@ static void DebugScan(void) {
 
 - (void)layoutSubviews {
     %orig;
+    if (objc_getAssociatedObject(self, &kSharedMaterialKey)) { ApplyClearWeighting(self); return; }   // drawn by its owner
     UpdateDecor(self, nil);
     ApplyClearWeighting(self);
+    NSNumber *a = objc_getAssociatedObject(self, &kAreaKey);
+    if (a && a.intValue == LGAreaNotif && gNotifRecipe < 0) NoteNotifMaterial(self);
 }
 
 - (void)didMoveToWindow {
@@ -1537,14 +1622,35 @@ static void KeepGlassAboveBlur(UIVisualEffectView *bg) {
     [bg.layer insertSublayer:decor below:content];
 }
 
+static char kHiddenBlurKey;
+static void HideEffectBlur(UIView *bg, BOOL hide) {
+    if (!hide && !objc_getAssociatedObject(bg, &kHiddenBlurKey)) return;
+    for (UIView *s in bg.subviews) {
+        NSString *n = NSStringFromClass(s.class);
+        if (!([n containsString:@"VisualEffectBackdropView"] || [n containsString:@"VisualEffectSubview"])) continue;
+        s.hidden = hide;
+    }
+    objc_setAssociatedObject(bg, &kHiddenBlurKey, hide ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
 static void DecorateCoverSheetButton(UIView *button) {
     Ivar iv = class_getInstanceVariable(object_getClass(button), "_backgroundEffectView");
     UIView *bg = iv ? object_getIvar(button, iv) : nil;
     if (![bg isKindOfClass:UIVisualEffectView.class]) return;
     objc_setAssociatedObject(bg, &kManagedDecorKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     CGSize sz = bg.bounds.size;
-    if (!bg.window || !gEnabled || !gAreaOn[LGAreaOther] || sz.width < 24 || sz.height < 24) { RemoveDecor(bg); return; }
-    ApplyDecor(bg, &kDecorKey, bg.layer, bg.bounds, MIN(sz.width, sz.height) / 2, ((UIVisualEffectView *)bg).contentView.layer, nil, NO);
+    if (!bg.window || !gEnabled || !gAreaOn[LGAreaOther] || sz.width < 24 || sz.height < 24) {
+        RemoveDecor(bg);
+        PlaceNotifMaterial(button, &kButtonMaterialKey, bg.superview, bg, CGRectZero, 0, NO);
+        HideEffectBlur(bg, NO);
+        return;
+    }
+    // Off: the notification material, under iOS's own (hidden) blur. On (lit
+    // flashlight): iOS's white background as it is.
+    BOOL selected = [button respondsToSelector:@selector(isSelected)] && ((BOOL (*)(id, SEL))objc_msgSend)(button, @selector(isSelected));
+    UIView *m = PlaceNotifMaterial(button, &kButtonMaterialKey, bg.superview, bg, bg.frame, MIN(sz.width, sz.height) / 2, !selected && bg.superview);
+    HideEffectBlur(bg, m != nil);
+    ApplyDecor(bg, &kDecorKey, bg.layer, bg.bounds, MIN(sz.width, sz.height) / 2, ((UIVisualEffectView *)bg).contentView.layer, nil, m != nil);
     KeepGlassAboveBlur((UIVisualEffectView *)bg);
 }
 
@@ -1638,6 +1744,7 @@ static void DecorateLockWidget(UIView *host) {
         CALayer *d = objc_getAssociatedObject(host, &kLockWidgetDecorKey);
         [d removeFromSuperlayer]; objc_setAssociatedObject(host, &kLockWidgetDecorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         UpdateLockBlur(host, CGRectZero, 0, NO);
+        PlaceNotifMaterial(host, &kWidgetMaterialKey, host, nil, CGRectZero, 0, NO);
         return;
     }
     // A round widget's own circle is drawn about 9% in from each side of its
@@ -1651,7 +1758,8 @@ static void DecorateLockWidget(UIView *host) {
     } else {
         radius = MIN(16, sz.height / 2);
     }
-    UpdateLockBlur(host, frame, radius, YES);
+    UpdateLockBlur(host, CGRectZero, 0, NO);   // the old hand-made blur, if any
+    if (!PlaceNotifMaterial(host, &kWidgetMaterialKey, host, nil, frame, radius, YES)) UpdateLockBlur(host, frame, radius, YES);
     ApplyDecor(host, &kLockWidgetDecorKey, host.layer, frame, radius, nil, nil, YES);
 }
 
@@ -1738,7 +1846,8 @@ static void DecorateMenu(UIView *menu, CGFloat fallbackRadius) {
     %orig;
     if (objc_getAssociatedObject(self, &kManagedDecorKey)) {   // a lock screen button's (see below)
         KeepGlassAboveBlur(self);
-        ApplyClearToEffectView(self, objc_getAssociatedObject(self, &kDecorKey) != nil);
+        if (objc_getAssociatedObject(self, &kHiddenBlurKey)) HideEffectBlur(self, YES);   // iOS rebuilt its blur
+        else ApplyClearToEffectView(self, objc_getAssociatedObject(self, &kDecorKey) != nil);
         return;
     }
     if (IsBlurView(self)) UpdateDecor(self, self.contentView.layer);
